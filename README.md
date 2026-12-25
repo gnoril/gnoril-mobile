@@ -1,6 +1,6 @@
 # Gnoril Mobile
 
-**Open knowledge harness for reading and cited research — Mobile (Expo).**
+**Open knowledge harness for reading and cited research — Mobile.**
 
 Companion iOS & Android app for [Gnoril](https://gnoril.com), built with Expo and React Native.
 
