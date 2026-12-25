@@ -1,0 +1,44 @@
+ui:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'app/**'
+          - 'src/components/**'
+          - 'src/screens/**'
+
+reader:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/reader/**'
+          - 'src/components/reader/**'
+
+ai:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/ai/**'
+          - 'src/services/ai/**'
+
+sync:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/db/**'
+          - 'src/sync/**'
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'docs/**'
+          - 'README.md'
+          - 'CHANGELOG.md'
+          - 'CONTRIBUTING.md'
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/__tests__/**'
+          - '**/*.test.*'
+          - 'scripts/test-*.mjs'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
