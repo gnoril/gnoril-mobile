@@ -20,7 +20,7 @@
     "android": {
       "package": "com.gnoril.mobile",
       "adaptiveIcon": {
-        "backgroundColor": "#18181b",
+        "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/images/gnoril-light.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -49,7 +49,7 @@
         {
           "image": "./assets/images/gnoril-light.png",
           "resizeMode": "contain",
-          "backgroundColor": "#18181b"
+          "backgroundColor": "#ffffff"
         }
       ]
     ],
