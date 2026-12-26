@@ -691,7 +691,6 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 18,
     paddingVertical: 14,
-    borderBottomWidth: 1,
   },
   title: { fontSize: 20, fontWeight: '800' },
   content: { padding: 16, gap: 16, paddingBottom: 40 },

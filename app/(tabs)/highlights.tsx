@@ -234,7 +234,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     paddingVertical: 12,
-    borderBottomWidth: 1,
   },
   title: { fontSize: 20, fontWeight: '800' },
   toggle: {
