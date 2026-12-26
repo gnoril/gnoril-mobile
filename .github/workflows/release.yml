@@ -137,9 +137,80 @@ jobs:
           name: gnoril-mobile-v${{ steps.version.outputs.version }}-android
           path: dist/*
 
+  build-ios:
+    name: Build iOS IPA (unsigned)
+    runs-on: macos-latest
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve and stamp release version
+        id: version
+        run: |
+          RAW_VERSION="${{ github.event.inputs.version }}"
+          if [ -z "$RAW_VERSION" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RAW_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          node scripts/set-release-version.mjs "$RAW_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Expo Prebuild (iOS)
+        run: npx expo prebuild --platform ios --clean --non-interactive
+
+      - name: Build unsigned iOS Release app
+        run: |
+          cd ios
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "Building workspace=${WORKSPACE} scheme=${SCHEME}"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA and checksum
+        run: |
+          mkdir -p dist/Payload
+          VERSION="${{ steps.version.outputs.version }}"
+          APP_PATH=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app bundle found in ios/build/Build/Products/Release-iphoneos"
+            ls -la ios/build/Build/Products/Release-iphoneos || true
+            exit 1
+          fi
+          cp -r "$APP_PATH" dist/Payload/
+          OUT_NAME="gnoril-mobile-v${VERSION}-ios-unsigned.ipa"
+          (cd dist && zip -r -q "${OUT_NAME}" Payload && rm -rf Payload && shasum -a 256 "${OUT_NAME}" > "${OUT_NAME}.sha256")
+          ls -lh dist/
+
+      - name: Upload iOS build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gnoril-mobile-v${{ steps.version.outputs.version }}-ios
+          path: dist/*
+
   publish-release:
     name: Publish GitHub Release
-    needs: build-android
+    needs: [build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
@@ -156,6 +227,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: gnoril-mobile-v${{ needs.build-android.outputs.version }}-android
+          path: dist
+
+      - name: Download iOS build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: gnoril-mobile-v${{ needs.build-ios.outputs.version }}-ios
           path: dist
 
       - name: Extract release notes from CHANGELOG.md
