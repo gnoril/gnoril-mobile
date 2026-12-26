@@ -18,7 +18,7 @@ import {
   indexPendingLibraryVectors,
 } from '../services/embeddings';
 import { syncWithDesktop } from '../services/lanSyncClient';
-import { PALETTES, type Palette, type ThemeMode } from '../theme/palettes';
+import { DESKTOP_PALETTES, getDesktopPaletteById, PALETTES, type Palette, type ThemeMode } from '../theme/palettes';
 import {
   DEFAULT_LLM_SETTINGS,
   DEFAULT_READER_SETTINGS,
@@ -34,6 +34,7 @@ interface AppState {
   ready: boolean;
   initError: string | null;
   theme: ThemeMode;
+  paletteId: string | null;
   palette: Palette;
   readerSettings: ReaderSettings;
   llmSettings: LLMSettings;
@@ -44,6 +45,7 @@ interface AppState {
   bootstrap: () => Promise<void>;
   refreshLibrary: () => void;
   setTheme: (theme: ThemeMode) => void;
+  setPalette: (id: string) => void;
   updateReaderSettings: (patch: Partial<ReaderSettings>) => void;
   updateLlmSettings: (patch: Partial<LLMSettings>) => Promise<void>;
   removeBook: (book: Book) => void;
@@ -53,6 +55,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   ready: false,
   initError: null,
   theme: 'dark',
+  paletteId: 'charcoal',
   palette: PALETTES.dark,
   readerSettings: { ...DEFAULT_READER_SETTINGS },
   llmSettings: { ...DEFAULT_LLM_SETTINGS },
@@ -134,12 +137,24 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setTheme: (theme) => {
     const state = get();
+    const defaultId = theme === 'light' ? 'paper' : theme === 'sepia' ? 'sepia' : 'charcoal';
     saveStoredSettings({
       theme,
       reader: state.readerSettings,
       llm: { baseUrl: state.llmSettings.baseUrl, model: state.llmSettings.model },
     });
-    set({ theme, palette: PALETTES[theme] });
+    set({ theme, paletteId: defaultId, palette: PALETTES[theme] });
+  },
+
+  setPalette: (id) => {
+    const state = get();
+    const found = getDesktopPaletteById(id) || DESKTOP_PALETTES[0];
+    saveStoredSettings({
+      theme: found.mode,
+      reader: state.readerSettings,
+      llm: { baseUrl: state.llmSettings.baseUrl, model: state.llmSettings.model },
+    });
+    set({ paletteId: found.id, theme: found.mode, palette: found });
   },
 
   updateReaderSettings: (patch) => {

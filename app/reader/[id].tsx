@@ -184,6 +184,7 @@ function buildReaderDocument(params: {
     border-radius: 6px;
   }
   a { color: inherit; text-decoration: none; }
+  body { -webkit-touch-callout: none; }
   mark.gnoril-hl {
     color: inherit;
     border-radius: 3px;
@@ -1700,7 +1701,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderBottomWidth: 1,
     gap: 6,
   },
   topIconBtn: {
