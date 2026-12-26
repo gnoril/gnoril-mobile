@@ -11,6 +11,11 @@ import {
   saveStoredSettings,
 } from '../db/database';
 import { removeBookFiles } from '../services/bookImporter';
+import {
+  downloadEmbeddingModel,
+  getEmbeddingModelStatus,
+  indexPendingLibraryVectors,
+} from '../services/embeddings';
 import { PALETTES, type Palette, type ThemeMode } from '../theme/palettes';
 import {
   DEFAULT_LLM_SETTINGS,
@@ -79,6 +84,21 @@ export const useAppStore = create<AppState>((set, get) => ({
         collections: listCollections(),
         stats: getReadingStats(),
       });
+
+      // Automatically fetch the local ONNX embedding model and index pending passages in the background
+      if (Platform.OS !== 'web') {
+        void (async () => {
+          try {
+            const status = getEmbeddingModelStatus();
+            if (!status.modelDownloaded) {
+              await downloadEmbeddingModel();
+            }
+            await indexPendingLibraryVectors();
+          } catch {
+            // Silent background retry on next launch when offline
+          }
+        })();
+      }
     } catch (err: any) {
       console.error('Gnoril bootstrap error:', err);
       set({

@@ -11,15 +11,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, Cpu, Database, Download, Palette, RefreshCw, Trash2, Type, Unlink, Wifi } from 'lucide-react-native';
-import { getEmbeddingStats, type StoredLanSyncConfig } from '../../src/db/database';
-import {
-  deleteEmbeddingModel,
-  downloadEmbeddingModel,
-  getEmbeddingModelStatus,
-  indexPendingLibraryVectors,
-  type EmbeddingModelStatus,
-} from '../../src/services/embeddings';
+import { Check, Cpu, Palette, RefreshCw, Type, Unlink, Wifi } from 'lucide-react-native';
+import { type StoredLanSyncConfig } from '../../src/db/database';
 import {
   getLanSyncPairing,
   pairWithDesktop,
@@ -51,14 +44,6 @@ export default function SettingsScreen() {
   const [apiKey, setApiKey] = useState(llmSettings.apiKey);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
-
-  // On-device ONNX embedding state
-  const [onnxStatus, setOnnxStatus] = useState<EmbeddingModelStatus>(() =>
-    getEmbeddingModelStatus()
-  );
-  const [vecStats, setVecStats] = useState(() => getEmbeddingStats());
-  const [onnxBusy, setOnnxBusy] = useState(false);
-  const [onnxProgress, setOnnxProgress] = useState('');
 
   // Local Wi-Fi Sync state
   const [lanPairing, setLanPairing] = useState<StoredLanSyncConfig | null>(null);
@@ -97,7 +82,6 @@ export default function SettingsScreen() {
     try {
       const res = await syncWithDesktop((stage) => setLanStatusText(stage));
       refreshLibrary();
-      refreshOnnx();
       const updated = await getLanSyncPairing();
       if (updated) setLanPairing(updated);
       setLanStatusText(
@@ -121,58 +105,6 @@ export default function SettingsScreen() {
           await unpairDesktop();
           setLanPairing(null);
           setLanStatusText('');
-        },
-      },
-    ]);
-  };
-
-  const refreshOnnx = () => {
-    setOnnxStatus(getEmbeddingModelStatus());
-    setVecStats(getEmbeddingStats());
-  };
-
-  const handleDownloadOnnx = async () => {
-    setOnnxBusy(true);
-    setOnnxProgress('Starting download…');
-    try {
-      const next = await downloadEmbeddingModel((stage) => setOnnxProgress(stage));
-      setOnnxStatus(next);
-      setOnnxProgress('');
-    } catch (err: any) {
-      Alert.alert('Download failed', err?.message || 'Could not download ONNX model.');
-      setOnnxProgress('');
-    } finally {
-      setOnnxBusy(false);
-      refreshOnnx();
-    }
-  };
-
-  const handleIndexVectors = async () => {
-    setOnnxBusy(true);
-    setOnnxProgress('Indexing chunks…');
-    try {
-      await indexPendingLibraryVectors(undefined, (done, total) => {
-        setOnnxProgress(`Indexing ${done} / ${total} passages…`);
-      });
-      setOnnxProgress('');
-    } catch (err: any) {
-      Alert.alert('Indexing failed', err?.message || 'Could not embed library passages.');
-      setOnnxProgress('');
-    } finally {
-      setOnnxBusy(false);
-      refreshOnnx();
-    }
-  };
-
-  const handleDeleteModel = () => {
-    Alert.alert('Delete ONNX Model', 'Remove the 31 MB local embedding model from this device?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          await deleteEmbeddingModel();
-          refreshOnnx();
         },
       },
     ]);
@@ -547,90 +479,6 @@ export default function SettingsScreen() {
           )}
         </View>
 
-        {/* On-Device Vector Search (ONNX Runtime) */}
-        <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-          <View style={styles.sectionHeader}>
-            <Database size={15} color={palette.textMuted} />
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>
-              On-Device Vector Search (ONNX)
-            </Text>
-          </View>
-          <Text style={[styles.helper, { color: palette.textMuted }]}>
-            Runs {onnxStatus.modelId} (q8, ~31 MB) locally via onnxruntime-react-native for hybrid semantic + keyword search—identical to Desktop Gnoril.
-          </Text>
-
-          <View style={styles.settingRow}>
-            <Text style={[styles.settingLabel, { color: palette.textMuted, fontSize: 13 }]}>
-              Model
-            </Text>
-            <Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
-              {onnxStatus.modelDownloaded ? `Downloaded (${onnxStatus.modelSizeMb} MB)` : 'Not downloaded'}
-            </Text>
-          </View>
-
-          <View style={styles.settingRow}>
-            <Text style={[styles.settingLabel, { color: palette.textMuted, fontSize: 13 }]}>
-              Indexed Passages
-            </Text>
-            <Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
-              {vecStats.embeddedChunks} / {vecStats.totalChunks}
-            </Text>
-          </View>
-
-          {!!onnxProgress && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ActivityIndicator size="small" color={palette.textMuted} />
-              <Text style={{ color: palette.textMuted, fontSize: 12 }}>{onnxProgress}</Text>
-            </View>
-          )}
-
-          {!onnxStatus.modelDownloaded ? (
-            <TouchableOpacity
-              onPress={handleDownloadOnnx}
-              disabled={onnxBusy}
-              style={[styles.saveBtn, { backgroundColor: palette.accent }]}
-            >
-              <Download size={15} color={palette.accentText} />
-              <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
-                Download Model (~31 MB)
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={styles.rowGap}>
-              <TouchableOpacity
-                onPress={handleIndexVectors}
-                disabled={onnxBusy}
-                style={[
-                  styles.saveBtn,
-                  {
-                    flex: 1,
-                    backgroundColor: palette.accent,
-                    marginTop: 0,
-                  },
-                ]}
-              >
-                <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
-                  Index Library
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleDeleteModel}
-                disabled={onnxBusy}
-                style={[
-                  styles.stepBtn,
-                  {
-                    backgroundColor: palette.surfaceAlt,
-                    borderColor: palette.border,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  },
-                ]}
-              >
-                <Trash2 size={15} color={palette.danger} />
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
