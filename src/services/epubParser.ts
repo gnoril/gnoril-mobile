@@ -315,10 +315,65 @@ export async function parseEpubFromBase64(
 /**
  * Loads a single chapter's HTML on demand from a saved local EPUB file (base64).
  */
+function guessImageMime(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.avif')) return 'image/avif';
+  return 'image/jpeg';
+}
+
+function resolveZipPath(baseHref: string, relative: string): string {
+  const cleanRel = relative.split('#')[0].split('?')[0];
+  const baseParts = baseHref.split('/').slice(0, -1);
+  for (const part of cleanRel.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') baseParts.pop();
+    else baseParts.push(part);
+  }
+  return baseParts.join('/');
+}
+
 export async function loadEpubChapterHtml(base64: string, href: string): Promise<string> {
   const zip = await JSZip.loadAsync(base64, { base64: true });
   const file = zip.file(href);
   if (!file) return '<p>Unable to load chapter content.</p>';
   const rawHtml = await file.async('string');
-  return extractBodyHtml(rawHtml);
+  let body = extractBodyHtml(rawHtml);
+
+  const imgRegex = /(src|xlink:href)\s*=\s*(["'])([^"']+)\2/gi;
+  const matches = [...body.matchAll(imgRegex)];
+  const cache = new Map<string, string>();
+
+  for (const match of matches) {
+    const rawTarget = match[3].trim();
+    if (/^(https?:|data:|blob:|mailto:|#)/i.test(rawTarget)) continue;
+    const resolved = resolveZipPath(href, decodeURIComponent(rawTarget));
+    if (cache.has(resolved)) continue;
+    const entry = zip.file(resolved);
+    if (!entry) continue;
+    const mime = guessImageMime(resolved);
+    if (/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(resolved)) {
+      const b64 = await entry.async('base64');
+      cache.set(resolved, `data:${mime};base64,${b64}`);
+    }
+  }
+
+  if (cache.size > 0) {
+    body = body.replace(imgRegex, (full, attr, quote, rawTarget) => {
+      const trimmed = String(rawTarget).trim();
+      if (/^(https?:|data:|blob:|mailto:|#)/i.test(trimmed)) return full;
+      try {
+        const resolved = resolveZipPath(href, decodeURIComponent(trimmed));
+        const dataUri = cache.get(resolved);
+        return dataUri ? `${attr}=${quote}${dataUri}${quote}` : full;
+      } catch {
+        return full;
+      }
+    });
+  }
+
+  return body;
 }
