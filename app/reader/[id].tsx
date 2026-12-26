@@ -184,6 +184,7 @@ function buildReaderDocument(params: {
     border-radius: 6px;
   }
   a { color: inherit; text-decoration: none; }
+  body { -webkit-touch-callout: none; }
   mark.gnoril-hl {
     color: inherit;
     border-radius: 3px;
