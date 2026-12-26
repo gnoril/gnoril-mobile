@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Gnoril",
+    "slug": "gnoril-mobile",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/images/icon.png",
+    "scheme": "gnoril",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gnoril.mobile"
+    },
+    "android": {
+      "package": "com.gnoril.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#18181b",
+        "foregroundImage": "./assets/images/gnoril-light.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/icon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      "onnxruntime-react-native",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/gnoril-light.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#18181b"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

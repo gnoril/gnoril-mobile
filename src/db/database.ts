@@ -1,0 +1,885 @@
+import * as SQLite from 'expo-sqlite';
+import {
+  bytesToFloat32,
+  cosineSimilarity,
+  float32ToBytes,
+  reciprocalRankFusion,
+} from '../services/wordpiece';
+import type {
+  Annotation,
+  AppSettings,
+  Book,
+  BookChunk,
+  Bookmark,
+  ChatCitation,
+  ChatMessage,
+  ChatSession,
+  Collection,
+  TocEntry,
+} from '../types';
+import { DEFAULT_LLM_SETTINGS, DEFAULT_READER_SETTINGS } from '../types';
+
+export const GLOBAL_CHAT_BOOK_ID = '__library__';
+
+let dbInstance: SQLite.SQLiteDatabase | null = null;
+let ftsAvailable = true;
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function createId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function getDb(): SQLite.SQLiteDatabase {
+  if (dbInstance) return dbInstance;
+  const db = SQLite.openDatabaseSync('gnoril_mobile.db');
+  try {
+    db.execSync(`PRAGMA journal_mode = WAL;`);
+  } catch {
+    // WAL optional
+  }
+  try {
+    db.execSync(`PRAGMA foreign_keys = ON;`);
+  } catch {
+    // foreign_keys optional
+  }
+  db.execSync(`
+    CREATE TABLE IF NOT EXISTS books (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      author TEXT NOT NULL DEFAULT 'Unknown Author',
+      file_type TEXT NOT NULL DEFAULT 'epub',
+      file_uri TEXT NOT NULL DEFAULT '',
+      cover_uri TEXT NOT NULL DEFAULT '',
+      toc_json TEXT NOT NULL DEFAULT '[]',
+      total_chapters INTEGER NOT NULL DEFAULT 0,
+      total_words INTEGER NOT NULL DEFAULT 0,
+      progress_percent REAL NOT NULL DEFAULT 0,
+      current_chapter_index INTEGER NOT NULL DEFAULT 0,
+      current_scroll_ratio REAL NOT NULL DEFAULT 0,
+      last_snippet TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      last_opened_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chunks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      chunk_id INTEGER NOT NULL,
+      chapter_index INTEGER NOT NULL DEFAULT 0,
+      chapter_name TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL,
+      embedding BLOB,
+      UNIQUE(book_id, chunk_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chunks_book ON chunks(book_id, chunk_id);
+    CREATE INDEX IF NOT EXISTS idx_chunks_chapter ON chunks(book_id, chapter_index);
+
+    CREATE TABLE IF NOT EXISTS annotations (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      chapter_index INTEGER NOT NULL DEFAULT 0,
+      chapter_title TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT 'rgba(255, 220, 120, 0.55)',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_annotations_book ON annotations(book_id);
+
+    CREATE TABLE IF NOT EXISTS bookmarks (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      chapter_index INTEGER NOT NULL DEFAULT 0,
+      scroll_ratio REAL NOT NULL DEFAULT 0,
+      label TEXT NOT NULL DEFAULT '',
+      chapter_title TEXT NOT NULL DEFAULT '',
+      progress_percent REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON bookmarks(book_id);
+
+    CREATE TABLE IF NOT EXISTS collections (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS collection_books (
+      collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      PRIMARY KEY (collection_id, book_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS reading_sessions (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      day TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_day ON reading_sessions(day);
+
+    CREATE TABLE IF NOT EXISTS chat_sessions (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'chat',
+      title TEXT NOT NULL DEFAULT 'New Chat',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      citations_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      id TEXT PRIMARY KEY,
+      settings_json TEXT NOT NULL
+    );
+  `);
+
+  try {
+    db.execSync(`ALTER TABLE chunks ADD COLUMN embedding BLOB;`);
+  } catch {
+    // Column already exists on fresh or migrated DBs
+  }
+
+  try {
+    db.execSync(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+        book_id UNINDEXED,
+        chunk_id UNINDEXED,
+        chapter_name,
+        text
+      );
+    `);
+    ftsAvailable = true;
+  } catch {
+    ftsAvailable = false;
+  }
+
+  dbInstance = db;
+  return db;
+}
+
+// ---------------------------------------------------------------------------
+// Books & Chunks
+// ---------------------------------------------------------------------------
+
+export function listBooks(): Book[] {
+  const db = getDb();
+  return db.getAllSync<Book>(`SELECT * FROM books ORDER BY last_opened_at DESC, created_at DESC`);
+}
+
+export function getBookById(bookId: string): Book | null {
+  const db = getDb();
+  return db.getFirstSync<Book>(`SELECT * FROM books WHERE id = ?`, [bookId]) ?? null;
+}
+
+export function insertBookWithChunks(
+  book: Omit<Book, 'created_at' | 'last_opened_at'>,
+  chunks: Omit<BookChunk, 'book_id'>[]
+): Book {
+  const db = getDb();
+  const ts = nowIso();
+  db.withTransactionSync(() => {
+    db.runSync(
+      `INSERT INTO books (
+        id, title, author, file_type, file_uri, cover_uri, toc_json,
+        total_chapters, total_words, progress_percent, current_chapter_index,
+        current_scroll_ratio, last_snippet, created_at, last_opened_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        book.id,
+        book.title,
+        book.author,
+        book.file_type,
+        book.file_uri,
+        book.cover_uri,
+        book.toc_json,
+        book.total_chapters,
+        book.total_words,
+        book.progress_percent,
+        book.current_chapter_index,
+        book.current_scroll_ratio,
+        book.last_snippet,
+        ts,
+        ts,
+      ]
+    );
+
+    const chunkStmt = db.prepareSync(
+      `INSERT INTO chunks (book_id, chunk_id, chapter_index, chapter_name, text) VALUES (?, ?, ?, ?, ?)`
+    );
+    const ftsStmt = ftsAvailable
+      ? db.prepareSync(`INSERT INTO chunks_fts (book_id, chunk_id, chapter_name, text) VALUES (?, ?, ?, ?)`)
+      : null;
+
+    try {
+      for (const c of chunks) {
+        chunkStmt.executeSync([book.id, c.chunk_id, c.chapter_index, c.chapter_name, c.text]);
+        if (ftsStmt) {
+          ftsStmt.executeSync([book.id, c.chunk_id, c.chapter_name, c.text]);
+        }
+      }
+    } finally {
+      chunkStmt.finalizeSync();
+      ftsStmt?.finalizeSync();
+    }
+  });
+
+  return getBookById(book.id)!;
+}
+
+export function updateBookProgress(
+  bookId: string,
+  progressPercent: number,
+  chapterIndex: number,
+  scrollRatio: number,
+  lastSnippet?: string
+): void {
+  const db = getDb();
+  const ts = nowIso();
+  if (lastSnippet !== undefined) {
+    db.runSync(
+      `UPDATE books
+       SET progress_percent = ?, current_chapter_index = ?, current_scroll_ratio = ?, last_snippet = ?, last_opened_at = ?
+       WHERE id = ?`,
+      [
+        Math.max(0, Math.min(100, Math.round(progressPercent * 100) / 100)),
+        Math.max(0, chapterIndex),
+        Math.max(0, Math.min(1, scrollRatio)),
+        lastSnippet.slice(0, 600),
+        ts,
+        bookId,
+      ]
+    );
+  } else {
+    db.runSync(
+      `UPDATE books
+       SET progress_percent = ?, current_chapter_index = ?, current_scroll_ratio = ?, last_opened_at = ?
+       WHERE id = ?`,
+      [
+        Math.max(0, Math.min(100, Math.round(progressPercent * 100) / 100)),
+        Math.max(0, chapterIndex),
+        Math.max(0, Math.min(1, scrollRatio)),
+        ts,
+        bookId,
+      ]
+    );
+  }
+}
+
+export function touchBookOpened(bookId: string): void {
+  const db = getDb();
+  db.runSync(`UPDATE books SET last_opened_at = ? WHERE id = ?`, [nowIso(), bookId]);
+}
+
+export function deleteBook(bookId: string): void {
+  const db = getDb();
+  db.withTransactionSync(() => {
+    if (ftsAvailable) {
+      try {
+        db.runSync(`DELETE FROM chunks_fts WHERE book_id = ?`, [bookId]);
+      } catch {
+        // ignore
+      }
+    }
+    db.runSync(`DELETE FROM books WHERE id = ?`, [bookId]);
+  });
+}
+
+export function getBookToc(bookId: string): TocEntry[] {
+  const book = getBookById(bookId);
+  if (!book) return [];
+  try {
+    const parsed = JSON.parse(book.toc_json || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function getChapterChunks(bookId: string, chapterIndex: number, limit = 12): BookChunk[] {
+  const db = getDb();
+  return db.getAllSync<BookChunk>(
+    `SELECT c.*, b.title as book_title, b.author as book_author
+     FROM chunks c JOIN books b ON b.id = c.book_id
+     WHERE c.book_id = ? AND c.chapter_index = ?
+     ORDER BY c.chunk_id ASC LIMIT ?`,
+    [bookId, chapterIndex, limit]
+  );
+}
+
+export function getChunksByRange(bookId: string, startChunkId: number, endChunkId: number): BookChunk[] {
+  const db = getDb();
+  return db.getAllSync<BookChunk>(
+    `SELECT c.*, b.title as book_title, b.author as book_author
+     FROM chunks c JOIN books b ON b.id = c.book_id
+     WHERE c.book_id = ? AND c.chunk_id >= ? AND c.chunk_id <= ?
+     ORDER BY c.chunk_id ASC LIMIT 16`,
+    [bookId, Math.max(0, startChunkId), Math.max(startChunkId, endChunkId)]
+  );
+}
+
+const STOPWORDS = new Set([
+  'about', 'after', 'all', 'also', 'and', 'any', 'are', 'because', 'been', 'before', 'between',
+  'book', 'books', 'but', 'can', 'chapter', 'could', 'describe', 'did', 'does', 'explain', 'find',
+  'for', 'from', 'give', 'had', 'has', 'have', 'her', 'his', 'how', 'into', 'its', 'just', 'list',
+  'more', 'most', 'not', 'now', 'only', 'other', 'our', 'out', 'over', 'said', 'she', 'should',
+  'some', 'such', 'summarize', 'tell', 'than', 'that', 'the', 'their', 'them', 'then', 'there',
+  'these', 'they', 'this', 'those', 'through', 'under', 'very', 'was', 'were', 'what', 'when',
+  'where', 'which', 'while', 'who', 'why', 'will', 'with', 'would', 'you', 'your',
+]);
+
+export function extractQueryTokens(query: string): string[] {
+  const raw = (query.match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) || []).filter((t) => t.length >= 2);
+  const nonStop = raw.filter((t) => !STOPWORDS.has(t.toLowerCase()));
+  const pool = nonStop.length > 0 ? nonStop : raw;
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const t of pool) {
+    const low = t.toLowerCase();
+    if (!seen.has(low)) {
+      seen.add(low);
+      unique.push(t);
+    }
+    if (unique.length >= 10) break;
+  }
+  return unique;
+}
+
+export function searchChunks(params: {
+  query: string;
+  bookIds?: string[];
+  maxChapterByBook?: Record<string, number>;
+  limit?: number;
+}): BookChunk[] {
+  const db = getDb();
+  const limit = Math.min(20, Math.max(1, params.limit || 8));
+  const tokens = extractQueryTokens(params.query);
+  if (tokens.length === 0) return [];
+
+  const bookIds = (params.bookIds || []).filter(Boolean);
+  const maxChapterByBook = params.maxChapterByBook || {};
+
+  if (ftsAvailable) {
+    try {
+      const ftsMatch = tokens.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ');
+      let sql = `
+        SELECT c.*, b.title as book_title, b.author as book_author, bm25(chunks_fts) as rank_score
+        FROM chunks_fts f
+        JOIN chunks c ON c.book_id = f.book_id AND c.chunk_id = f.chunk_id
+        JOIN books b ON b.id = c.book_id
+        WHERE chunks_fts MATCH ?`;
+      const args: any[] = [ftsMatch];
+      if (bookIds.length > 0) {
+        sql += ` AND c.book_id IN (${bookIds.map(() => '?').join(',')})`;
+        args.push(...bookIds);
+      }
+      sql += ` ORDER BY rank_score ASC LIMIT ?`;
+      args.push(limit * 3);
+
+      const rows = db.getAllSync<BookChunk>(sql, args);
+      const filtered = rows.filter((r) => {
+        const maxCh = maxChapterByBook[r.book_id];
+        return maxCh === undefined || r.chapter_index <= maxCh;
+      });
+      if (filtered.length > 0) return filtered.slice(0, limit);
+    } catch {
+      // fall through to LIKE
+    }
+  }
+
+  // Fallback LIKE search
+  const primary = `%${tokens[0]}%`;
+  let sql = `
+    SELECT c.*, b.title as book_title, b.author as book_author
+    FROM chunks c JOIN books b ON b.id = c.book_id
+    WHERE lower(c.text) LIKE lower(?)`;
+  const args: any[] = [primary];
+  if (bookIds.length > 0) {
+    sql += ` AND c.book_id IN (${bookIds.map(() => '?').join(',')})`;
+    args.push(...bookIds);
+  }
+  sql += ` LIMIT ?`;
+  args.push(limit * 3);
+
+  const rows = db.getAllSync<BookChunk>(sql, args);
+  return rows
+    .filter((r) => {
+      const maxCh = maxChapterByBook[r.book_id];
+      return maxCh === undefined || r.chapter_index <= maxCh;
+    })
+    .slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
+// On-Device Vector Storage & Hybrid (Vector + BM25 RRF) Search
+// ---------------------------------------------------------------------------
+
+export function saveChunkEmbeddings(
+  entries: { book_id: string; chunk_id: number; embedding: Float32Array }[]
+): void {
+  if (entries.length === 0) return;
+  const db = getDb();
+  db.withTransactionSync(() => {
+    const stmt = db.prepareSync(
+      `UPDATE chunks SET embedding = ? WHERE book_id = ? AND chunk_id = ?`
+    );
+    try {
+      for (const e of entries) {
+        stmt.executeSync([float32ToBytes(e.embedding), e.book_id, e.chunk_id]);
+      }
+    } finally {
+      stmt.finalizeSync();
+    }
+  });
+}
+
+export function getUnembeddedChunks(bookId?: string, limit = 500): BookChunk[] {
+  const db = getDb();
+  if (bookId) {
+    return db.getAllSync<BookChunk>(
+      `SELECT book_id, chunk_id, chapter_index, chapter_name, text
+       FROM chunks
+       WHERE book_id = ? AND embedding IS NULL
+       ORDER BY chunk_id ASC LIMIT ?`,
+      [bookId, limit]
+    );
+  }
+  return db.getAllSync<BookChunk>(
+    `SELECT book_id, chunk_id, chapter_index, chapter_name, text
+     FROM chunks
+     WHERE embedding IS NULL
+     ORDER BY id ASC LIMIT ?`,
+    [limit]
+  );
+}
+
+export function getEmbeddingStats(): { totalChunks: number; embeddedChunks: number } {
+  const db = getDb();
+  const row = db.getFirstSync<{ total: number; embedded: number }>(
+    `SELECT COUNT(*) as total, SUM(CASE WHEN embedding IS NOT NULL THEN 1 ELSE 0 END) as embedded FROM chunks`
+  );
+  return {
+    totalChunks: Number(row?.total || 0),
+    embeddedChunks: Number(row?.embedded || 0),
+  };
+}
+
+export function vectorSearchChunks(params: {
+  queryEmbedding: Float32Array;
+  bookIds?: string[];
+  maxChapterByBook?: Record<string, number>;
+  limit?: number;
+}): BookChunk[] {
+  const db = getDb();
+  const limit = Math.min(24, Math.max(1, params.limit || 8));
+  const bookIds = (params.bookIds || []).filter(Boolean);
+  const maxChapterByBook = params.maxChapterByBook || {};
+
+  let sql = `
+    SELECT c.book_id, c.chunk_id, c.chapter_index, c.chapter_name, c.text, c.embedding,
+           b.title as book_title, b.author as book_author
+    FROM chunks c
+    JOIN books b ON b.id = c.book_id
+    WHERE c.embedding IS NOT NULL`;
+  const args: any[] = [];
+  if (bookIds.length > 0) {
+    sql += ` AND c.book_id IN (${bookIds.map(() => '?').join(',')})`;
+    args.push(...bookIds);
+  }
+
+  const rows = db.getAllSync<BookChunk & { embedding: Uint8Array | null }>(sql, args);
+  const scored: { chunk: BookChunk; score: number }[] = [];
+
+  for (const row of rows) {
+    const maxCh = maxChapterByBook[row.book_id];
+    if (maxCh !== undefined && row.chapter_index > maxCh) continue;
+    const vec = bytesToFloat32(row.embedding);
+    if (!vec) continue;
+    const score = cosineSimilarity(params.queryEmbedding, vec);
+    if (score > 0.15) {
+      scored.push({
+        chunk: {
+          book_id: row.book_id,
+          chunk_id: row.chunk_id,
+          chapter_index: row.chapter_index,
+          chapter_name: row.chapter_name,
+          text: row.text,
+          book_title: row.book_title,
+          book_author: row.book_author,
+          score,
+        },
+        score,
+      });
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((x) => x.chunk);
+}
+
+export function hybridSearchChunks(params: {
+  query: string;
+  queryEmbedding?: Float32Array | null;
+  bookIds?: string[];
+  maxChapterByBook?: Record<string, number>;
+  limit?: number;
+}): BookChunk[] {
+  const limit = Math.min(20, Math.max(1, params.limit || 8));
+  const lexical = searchChunks({
+    query: params.query,
+    bookIds: params.bookIds,
+    maxChapterByBook: params.maxChapterByBook,
+    limit: limit * 2,
+  });
+
+  if (!params.queryEmbedding) {
+    return lexical.slice(0, limit);
+  }
+
+  const semantic = vectorSearchChunks({
+    queryEmbedding: params.queryEmbedding,
+    bookIds: params.bookIds,
+    maxChapterByBook: params.maxChapterByBook,
+    limit: limit * 2,
+  });
+
+  if (semantic.length === 0) {
+    return lexical.slice(0, limit);
+  }
+
+  const fused = reciprocalRankFusion(
+    [semantic, lexical],
+    (c) => `${c.book_id}:${c.chunk_id}`
+  );
+  return fused.slice(0, limit).map((f) => ({ ...f.item, score: f.score }));
+}
+
+// ---------------------------------------------------------------------------
+// Annotations (Highlights & Notes)
+// ---------------------------------------------------------------------------
+
+export function listAnnotations(bookId?: string): Annotation[] {
+  const db = getDb();
+  if (bookId) {
+    return db.getAllSync<Annotation>(
+      `SELECT a.*, b.title as book_title
+       FROM annotations a JOIN books b ON b.id = a.book_id
+       WHERE a.book_id = ?
+       ORDER BY a.created_at DESC`,
+      [bookId]
+    );
+  }
+  return db.getAllSync<Annotation>(
+    `SELECT a.*, b.title as book_title
+     FROM annotations a JOIN books b ON b.id = a.book_id
+     ORDER BY a.created_at DESC LIMIT 200`
+  );
+}
+
+export function createAnnotation(input: {
+  book_id: string;
+  chapter_index: number;
+  chapter_title: string;
+  text: string;
+  note?: string;
+  color: string;
+}): Annotation {
+  const db = getDb();
+  const id = createId();
+  const ts = nowIso();
+  db.runSync(
+    `INSERT INTO annotations (id, book_id, chapter_index, chapter_title, text, note, color, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, input.book_id, input.chapter_index, input.chapter_title, input.text, input.note || '', input.color, ts]
+  );
+  return {
+    id,
+    book_id: input.book_id,
+    chapter_index: input.chapter_index,
+    chapter_title: input.chapter_title,
+    text: input.text,
+    note: input.note || '',
+    color: input.color,
+    created_at: ts,
+  };
+}
+
+export function deleteAnnotation(id: string): void {
+  getDb().runSync(`DELETE FROM annotations WHERE id = ?`, [id]);
+}
+
+// ---------------------------------------------------------------------------
+// Bookmarks
+// ---------------------------------------------------------------------------
+
+export function listBookmarks(bookId?: string): Bookmark[] {
+  const db = getDb();
+  if (bookId) {
+    return db.getAllSync<Bookmark>(
+      `SELECT bm.*, b.title as book_title
+       FROM bookmarks bm JOIN books b ON b.id = bm.book_id
+       WHERE bm.book_id = ?
+       ORDER BY bm.created_at DESC`,
+      [bookId]
+    );
+  }
+  return db.getAllSync<Bookmark>(
+    `SELECT bm.*, b.title as book_title
+     FROM bookmarks bm JOIN books b ON b.id = bm.book_id
+     ORDER BY bm.created_at DESC LIMIT 200`
+  );
+}
+
+export function createBookmark(input: {
+  book_id: string;
+  chapter_index: number;
+  scroll_ratio: number;
+  label: string;
+  chapter_title: string;
+  progress_percent: number;
+}): Bookmark {
+  const db = getDb();
+  const id = createId();
+  const ts = nowIso();
+  db.runSync(
+    `INSERT INTO bookmarks (id, book_id, chapter_index, scroll_ratio, label, chapter_title, progress_percent, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      input.book_id,
+      input.chapter_index,
+      input.scroll_ratio,
+      input.label,
+      input.chapter_title,
+      input.progress_percent,
+      ts,
+    ]
+  );
+  return { ...input, id, created_at: ts };
+}
+
+export function deleteBookmark(id: string): void {
+  getDb().runSync(`DELETE FROM bookmarks WHERE id = ?`, [id]);
+}
+
+// ---------------------------------------------------------------------------
+// Collections
+// ---------------------------------------------------------------------------
+
+export function listCollections(): Collection[] {
+  const db = getDb();
+  const rows = db.getAllSync<{ id: string; name: string; created_at: string }>(
+    `SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC`
+  );
+  const links = db.getAllSync<{ collection_id: string; book_id: string }>(
+    `SELECT collection_id, book_id FROM collection_books`
+  );
+  const map = new Map<string, string[]>();
+  for (const l of links) {
+    const arr = map.get(l.collection_id) || [];
+    arr.push(l.book_id);
+    map.set(l.collection_id, arr);
+  }
+  return rows.map((r) => ({ ...r, book_ids: map.get(r.id) || [] }));
+}
+
+export function createCollection(name: string): Collection {
+  const db = getDb();
+  const id = createId();
+  const ts = nowIso();
+  db.runSync(`INSERT INTO collections (id, name, created_at) VALUES (?, ?, ?)`, [id, name.trim(), ts]);
+  return { id, name: name.trim(), book_ids: [], created_at: ts };
+}
+
+export function deleteCollection(id: string): void {
+  getDb().runSync(`DELETE FROM collections WHERE id = ?`, [id]);
+}
+
+export function toggleBookInCollection(collectionId: string, bookId: string): void {
+  const db = getDb();
+  const exists = db.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM collection_books WHERE collection_id = ? AND book_id = ?`,
+    [collectionId, bookId]
+  );
+  if (exists && exists.c > 0) {
+    db.runSync(`DELETE FROM collection_books WHERE collection_id = ? AND book_id = ?`, [collectionId, bookId]);
+  } else {
+    db.runSync(`INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?, ?)`, [collectionId, bookId]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reading Sessions & Streak Stats
+// ---------------------------------------------------------------------------
+
+export function recordReadingSession(bookId: string, durationSeconds: number): void {
+  if (durationSeconds < 5) return;
+  const db = getDb();
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  db.runSync(
+    `INSERT INTO reading_sessions (id, book_id, duration_seconds, day, created_at) VALUES (?, ?, ?, ?, ?)`,
+    [createId(), bookId, Math.round(durationSeconds), day, nowIso()]
+  );
+}
+
+export function getReadingStats(): { totalMinutes: number; currentStreak: number; activeDays: number } {
+  const db = getDb();
+  const rows = db.getAllSync<{ day: string; secs: number }>(
+    `SELECT day, SUM(duration_seconds) as secs FROM reading_sessions GROUP BY day ORDER BY day ASC`
+  );
+  const totalSeconds = rows.reduce((s, r) => s + Number(r.secs || 0), 0);
+  const daySet = new Set(rows.filter((r) => r.secs > 0).map((r) => r.day));
+
+  const fmt = (dt: Date) =>
+    `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
+  let streak = 0;
+  const cursor = new Date();
+  if (!daySet.has(fmt(cursor))) cursor.setDate(cursor.getDate() - 1);
+  while (daySet.has(fmt(cursor))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  return {
+    totalMinutes: Math.round(totalSeconds / 60),
+    currentStreak: streak,
+    activeDays: daySet.size,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Chat & Research Sessions
+// ---------------------------------------------------------------------------
+
+export function listChatSessions(bookId: string, mode?: 'chat' | 'research'): ChatSession[] {
+  const db = getDb();
+  if (mode) {
+    return db.getAllSync<ChatSession>(
+      `SELECT * FROM chat_sessions WHERE book_id = ? AND mode = ? ORDER BY updated_at DESC LIMIT 40`,
+      [bookId, mode]
+    );
+  }
+  return db.getAllSync<ChatSession>(
+    `SELECT * FROM chat_sessions WHERE book_id = ? ORDER BY updated_at DESC LIMIT 40`,
+    [bookId]
+  );
+}
+
+export function createChatSession(bookId: string, mode: 'chat' | 'research', title: string): ChatSession {
+  const db = getDb();
+  const id = createId();
+  const ts = nowIso();
+  db.runSync(
+    `INSERT INTO chat_sessions (id, book_id, mode, title, updated_at) VALUES (?, ?, ?, ?, ?)`,
+    [id, bookId, mode, title.slice(0, 60), ts]
+  );
+  return { id, book_id: bookId, mode, title: title.slice(0, 60), updated_at: ts };
+}
+
+export function deleteChatSession(sessionId: string): void {
+  getDb().runSync(`DELETE FROM chat_sessions WHERE id = ?`, [sessionId]);
+}
+
+export function listChatMessages(sessionId: string): ChatMessage[] {
+  const db = getDb();
+  const rows = db.getAllSync<{
+    id: string;
+    session_id: string;
+    role: string;
+    content: string;
+    citations_json: string;
+    created_at: string;
+  }>(`SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC`, [sessionId]);
+
+  return rows.map((r) => {
+    let citations: ChatCitation[] = [];
+    try {
+      const parsed = JSON.parse(r.citations_json || '[]');
+      if (Array.isArray(parsed)) citations = parsed;
+    } catch {
+      citations = [];
+    }
+    return {
+      id: r.id,
+      session_id: r.session_id,
+      role: r.role === 'assistant' ? 'assistant' : 'user',
+      content: r.content,
+      citations,
+      created_at: r.created_at,
+    };
+  });
+}
+
+export function insertChatMessage(
+  sessionId: string,
+  role: 'user' | 'assistant',
+  content: string,
+  citations: ChatCitation[] = []
+): ChatMessage {
+  const db = getDb();
+  const id = createId();
+  const ts = nowIso();
+  db.runSync(
+    `INSERT INTO chat_messages (id, session_id, role, content, citations_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, sessionId, role, content, JSON.stringify(citations), ts]
+  );
+  db.runSync(`UPDATE chat_sessions SET updated_at = ? WHERE id = ?`, [ts, sessionId]);
+  return { id, session_id: sessionId, role, content, citations, created_at: ts };
+}
+
+// ---------------------------------------------------------------------------
+// App Settings (non-secret values in SQLite; API key in expo-secure-store)
+// ---------------------------------------------------------------------------
+
+export function loadStoredSettings(): Omit<AppSettings, 'llm'> & { llm: Omit<AppSettings['llm'], 'apiKey'> } {
+  const db = getDb();
+  const row = db.getFirstSync<{ settings_json: string }>(
+    `SELECT settings_json FROM app_settings WHERE id = 'local'`
+  );
+  if (row?.settings_json) {
+    try {
+      const parsed = JSON.parse(row.settings_json);
+      return {
+        theme: parsed.theme === 'dark' || parsed.theme === 'sepia' ? parsed.theme : 'light',
+        reader: { ...DEFAULT_READER_SETTINGS, ...(parsed.reader || {}) },
+        llm: {
+          baseUrl: parsed.llm?.baseUrl || DEFAULT_LLM_SETTINGS.baseUrl,
+          model: parsed.llm?.model || DEFAULT_LLM_SETTINGS.model,
+        },
+      };
+    } catch {
+      // fall back
+    }
+  }
+  return {
+    theme: 'dark',
+    reader: { ...DEFAULT_READER_SETTINGS },
+    llm: {
+      baseUrl: DEFAULT_LLM_SETTINGS.baseUrl,
+      model: DEFAULT_LLM_SETTINGS.model,
+    },
+  };
+}
+
+export function saveStoredSettings(settings: Omit<AppSettings, 'llm'> & { llm: Omit<AppSettings['llm'], 'apiKey'> }): void {
+  const db = getDb();
+  db.runSync(
+    `INSERT OR REPLACE INTO app_settings (id, settings_json) VALUES ('local', ?)`,
+    [JSON.stringify(settings)]
+  );
+}
