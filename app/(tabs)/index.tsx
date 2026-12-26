@@ -137,19 +137,13 @@ export default function LibraryScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
       {/* Top Header */}
-      <View style={[styles.header, { borderBottomColor: palette.border }]}>
+      <View style={styles.header}>
         <View style={styles.brandRow}>
           <Image
             source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
             style={[styles.brandLogo, { tintColor: palette.text }]}
             resizeMode="contain"
           />
-          {stats.currentStreak > 0 && (
-            <View style={[styles.streakPill, { backgroundColor: palette.surfaceAlt, borderColor: palette.border }]}>
-              <Flame size={12} color="#f59e0b" />
-              <Text style={[styles.streakText, { color: palette.text }]}>{stats.currentStreak}d</Text>
-            </View>
-          )}
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -526,7 +520,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     paddingVertical: 12,
-    borderBottomWidth: 1,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   brandLogo: { width: 32, height: 32, marginHorizontal: 4, marginVertical: 2 },
