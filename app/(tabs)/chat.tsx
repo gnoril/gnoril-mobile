@@ -39,7 +39,7 @@ import { useAppStore } from '../../src/stores/appStore';
 import { MarkdownLite } from '../../src/components/MarkdownLite';
 import type { ChatCitation, ChatMessage, ChatSession } from '../../src/types';
 
-const GNORIL_LOGO = require('../../assets/images/icon.png');
+const GNORIL_LOGO = require('../../assets/images/gnoril.png');
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -632,10 +632,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   emptyLogo: {
-    width: 58,
-    height: 58,
+    width: 64,
+    height: 64,
+    padding: 8,
     opacity: 0.85,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   emptyTitle: {
     fontSize: 21,
