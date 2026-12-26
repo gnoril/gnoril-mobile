@@ -15,6 +15,7 @@ export interface Book {
   file_type: 'epub' | 'pdf';
   file_uri: string;
   cover_uri: string;
+  content_hash?: string;
   toc_json: string;
   total_chapters: number;
   total_words: number;

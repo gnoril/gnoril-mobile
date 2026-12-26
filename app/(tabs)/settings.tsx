@@ -11,8 +11,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, Cpu, Database, Download, Palette, Trash2, Type } from 'lucide-react-native';
-import { getEmbeddingStats } from '../../src/db/database';
+import { Check, Cpu, Database, Download, Palette, RefreshCw, Trash2, Type, Unlink, Wifi } from 'lucide-react-native';
+import { getEmbeddingStats, type StoredLanSyncConfig } from '../../src/db/database';
 import {
   deleteEmbeddingModel,
   downloadEmbeddingModel,
@@ -20,6 +20,12 @@ import {
   indexPendingLibraryVectors,
   type EmbeddingModelStatus,
 } from '../../src/services/embeddings';
+import {
+  getLanSyncPairing,
+  pairWithDesktop,
+  syncWithDesktop,
+  unpairDesktop,
+} from '../../src/services/lanSyncClient';
 import { useAppStore } from '../../src/stores/appStore';
 import type { ThemeMode } from '../../src/theme/palettes';
 
@@ -38,6 +44,7 @@ export default function SettingsScreen() {
   const setTheme = useAppStore((s) => s.setTheme);
   const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
   const updateLlmSettings = useAppStore((s) => s.updateLlmSettings);
+  const refreshLibrary = useAppStore((s) => s.refreshLibrary);
 
   const [baseUrl, setBaseUrl] = useState(llmSettings.baseUrl);
   const [model, setModel] = useState(llmSettings.model);
@@ -52,6 +59,72 @@ export default function SettingsScreen() {
   const [vecStats, setVecStats] = useState(() => getEmbeddingStats());
   const [onnxBusy, setOnnxBusy] = useState(false);
   const [onnxProgress, setOnnxProgress] = useState('');
+
+  // Local Wi-Fi Sync state
+  const [lanPairing, setLanPairing] = useState<StoredLanSyncConfig | null>(null);
+  const [lanUrlInput, setLanUrlInput] = useState('');
+  const [lanCodeInput, setLanCodeInput] = useState('');
+  const [lanBusy, setLanBusy] = useState(false);
+  const [lanStatusText, setLanStatusText] = useState('');
+
+  useEffect(() => {
+    void getLanSyncPairing().then((p) => {
+      if (p) setLanPairing(p);
+    });
+  }, []);
+
+  const handlePairDesktop = async () => {
+    if (lanBusy) return;
+    setLanBusy(true);
+    setLanStatusText('Pairing with Desktop…');
+    try {
+      const paired = await pairWithDesktop(lanUrlInput, lanCodeInput);
+      setLanPairing(paired);
+      setLanCodeInput('');
+      setLanStatusText(`Paired with ${paired.serverName}. Tap Sync Now to transfer your library.`);
+    } catch (err: any) {
+      setLanStatusText('');
+      Alert.alert('Pairing failed', err?.message || 'Could not pair with Desktop.');
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    if (lanBusy) return;
+    setLanBusy(true);
+    setLanStatusText('Connecting…');
+    try {
+      const res = await syncWithDesktop((stage) => setLanStatusText(stage));
+      refreshLibrary();
+      refreshOnnx();
+      const updated = await getLanSyncPairing();
+      if (updated) setLanPairing(updated);
+      setLanStatusText(
+        `Synced · ${res.downloadedBooks} downloaded, ${res.uploadedBooks} uploaded`
+      );
+    } catch (err: any) {
+      setLanStatusText('');
+      Alert.alert('Sync failed', err?.message || 'Could not reach Desktop on Wi-Fi.');
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
+  const handleUnpair = () => {
+    Alert.alert('Unpair Desktop', 'Disconnect from this Desktop Gnoril instance? Local books stay on your phone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Unpair',
+        style: 'destructive',
+        onPress: async () => {
+          await unpairDesktop();
+          setLanPairing(null);
+          setLanStatusText('');
+        },
+      },
+    ]);
+  };
 
   const refreshOnnx = () => {
     setOnnxStatus(getEmbeddingModelStatus());
@@ -334,6 +407,144 @@ export default function SettingsScreen() {
               <Text style={[styles.saveBtnText, { color: palette.accentText }]}>Save AI Settings</Text>
             )}
           </TouchableOpacity>
+        </View>
+
+        {/* Local Wi-Fi Sync */}
+        <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <View style={styles.sectionHeader}>
+            <Wifi size={15} color={palette.textMuted} />
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>Local Wi-Fi Sync</Text>
+          </View>
+          <Text style={[styles.helper, { color: palette.textMuted }]}>
+            Sync books, reading progress, highlights, bookmarks, collections, and streaks directly with Gnoril Desktop on the same Wi-Fi—100% local, no cloud.
+          </Text>
+
+          {!lanPairing ? (
+            <>
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Desktop Address</Text>
+                <TextInput
+                  value={lanUrlInput}
+                  onChangeText={setLanUrlInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder="http://192.168.1.5:43116"
+                  placeholderTextColor={palette.textMuted}
+                  style={[
+                    styles.input,
+                    { backgroundColor: palette.surfaceAlt, borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+              </View>
+
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>6-Digit Pairing Code</Text>
+                <TextInput
+                  value={lanCodeInput}
+                  onChangeText={setLanCodeInput}
+                  keyboardType="number-pad"
+                  maxLength={7}
+                  placeholder="482910"
+                  placeholderTextColor={palette.textMuted}
+                  style={[
+                    styles.input,
+                    { backgroundColor: palette.surfaceAlt, borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+              </View>
+
+              <TouchableOpacity
+                onPress={handlePairDesktop}
+                disabled={lanBusy}
+                style={[styles.saveBtn, { backgroundColor: palette.accent }]}
+              >
+                {lanBusy ? (
+                  <ActivityIndicator size="small" color={palette.accentText} />
+                ) : (
+                  <>
+                    <Wifi size={15} color={palette.accentText} />
+                    <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
+                      Pair with Desktop
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <View style={styles.settingRow}>
+                <Text style={[styles.settingLabel, { color: palette.textMuted, fontSize: 13 }]}>
+                  Desktop
+                </Text>
+                <Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }} numberOfLines={1}>
+                  {lanPairing.serverName}
+                </Text>
+              </View>
+
+              <View style={styles.settingRow}>
+                <Text style={[styles.settingLabel, { color: palette.textMuted, fontSize: 13 }]}>
+                  Address
+                </Text>
+                <Text style={{ color: palette.text, fontSize: 12 }} numberOfLines={1}>
+                  {lanPairing.serverUrl}
+                </Text>
+              </View>
+
+              <View style={styles.settingRow}>
+                <Text style={[styles.settingLabel, { color: palette.textMuted, fontSize: 13 }]}>
+                  Last Synced
+                </Text>
+                <Text style={{ color: palette.text, fontSize: 12 }}>
+                  {lanPairing.lastSyncAt
+                    ? new Date(lanPairing.lastSyncAt).toLocaleString()
+                    : 'Never'}
+                </Text>
+              </View>
+
+              {!!lanStatusText && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  {lanBusy && <ActivityIndicator size="small" color={palette.textMuted} />}
+                  <Text style={{ color: palette.textMuted, fontSize: 12, flex: 1 }}>
+                    {lanStatusText}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.rowGap}>
+                <TouchableOpacity
+                  onPress={handleSyncNow}
+                  disabled={lanBusy}
+                  style={[styles.saveBtn, { flex: 1, backgroundColor: palette.accent, marginTop: 0 }]}
+                >
+                  {lanBusy ? (
+                    <ActivityIndicator size="small" color={palette.accentText} />
+                  ) : (
+                    <>
+                      <RefreshCw size={14} color={palette.accentText} />
+                      <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
+                        Sync Now
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleUnpair}
+                  disabled={lanBusy}
+                  style={[
+                    styles.stepBtn,
+                    {
+                      backgroundColor: palette.surfaceAlt,
+                      borderColor: palette.border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  ]}
+                >
+                  <Unlink size={15} color={palette.danger} />
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </View>
 
         {/* On-Device Vector Search (ONNX Runtime) */}

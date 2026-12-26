@@ -152,6 +152,12 @@ export function getDb(): SQLite.SQLiteDatabase {
   }
 
   try {
+    db.execSync(`ALTER TABLE books ADD COLUMN content_hash TEXT NOT NULL DEFAULT '';`);
+  } catch {
+    // Column already exists on fresh or migrated DBs
+  }
+
+  try {
     db.execSync(`
       CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
         book_id UNINDEXED,
@@ -280,6 +286,11 @@ export function updateBookProgress(
 export function touchBookOpened(bookId: string): void {
   const db = getDb();
   db.runSync(`UPDATE books SET last_opened_at = ? WHERE id = ?`, [nowIso(), bookId]);
+}
+
+export function updateBookContentHash(bookId: string, contentHash: string): void {
+  const db = getDb();
+  db.runSync(`UPDATE books SET content_hash = ? WHERE id = ?`, [contentHash, bookId]);
 }
 
 export function deleteBook(bookId: string): void {
@@ -882,4 +893,214 @@ export function saveStoredSettings(settings: Omit<AppSettings, 'llm'> & { llm: O
     `INSERT OR REPLACE INTO app_settings (id, settings_json) VALUES ('local', ?)`,
     [JSON.stringify(settings)]
   );
+}
+
+// ---------------------------------------------------------------------------
+// Local Wi-Fi Sync Helpers
+// ---------------------------------------------------------------------------
+
+export interface StoredLanSyncConfig {
+  serverUrl: string;
+  serverName: string;
+  deviceId: string;
+  lastSyncAt: string | null;
+}
+
+export function loadLanSyncConfig(): StoredLanSyncConfig | null {
+  const db = getDb();
+  const row = db.getFirstSync<{ settings_json: string }>(
+    `SELECT settings_json FROM app_settings WHERE id = 'lan_sync'`
+  );
+  if (!row?.settings_json) return null;
+  try {
+    const parsed = JSON.parse(row.settings_json);
+    if (!parsed?.serverUrl) return null;
+    return {
+      serverUrl: String(parsed.serverUrl),
+      serverName: String(parsed.serverName || 'Gnoril Desktop'),
+      deviceId: String(parsed.deviceId || ''),
+      lastSyncAt: parsed.lastSyncAt ? String(parsed.lastSyncAt) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLanSyncConfig(config: StoredLanSyncConfig | null): void {
+  const db = getDb();
+  if (!config) {
+    db.runSync(`DELETE FROM app_settings WHERE id = 'lan_sync'`);
+    return;
+  }
+  db.runSync(
+    `INSERT OR REPLACE INTO app_settings (id, settings_json) VALUES ('lan_sync', ?)`,
+    [JSON.stringify(config)]
+  );
+}
+
+export function listReadingSessions(): {
+  id: string;
+  book_id: string;
+  duration_seconds: number;
+  day: string;
+  created_at: string;
+}[] {
+  const db = getDb();
+  return db.getAllSync(
+    `SELECT id, book_id, duration_seconds, day, created_at FROM reading_sessions ORDER BY created_at DESC LIMIT 500`
+  );
+}
+
+function toTimestampMs(iso?: string | null): number {
+  if (!iso) return 0;
+  const normalized = iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`;
+  const t = Date.parse(normalized);
+  return Number.isFinite(t) ? t : 0;
+}
+
+export function applySyncedState(
+  merged: {
+    progress?: { book_hash: string; progress_percent: number; last_opened_at: string }[];
+    annotations?: {
+      id: string;
+      book_hash: string;
+      chapter_title: string;
+      text: string;
+      note: string;
+      color: string;
+      created_at: string;
+    }[];
+    bookmarks?: {
+      id: string;
+      book_hash: string;
+      label: string;
+      chapter_title: string;
+      progress_percent: number;
+      created_at: string;
+    }[];
+    collections?: {
+      id: string;
+      name: string;
+      book_hashes: string[];
+      created_at: string;
+    }[];
+    reading_sessions?: {
+      id: string;
+      book_hash: string;
+      duration_seconds: number;
+      day: string;
+      created_at: string;
+    }[];
+  },
+  bookByHash: Map<string, Book>
+): void {
+  const db = getDb();
+  db.withTransactionSync(() => {
+    // 1. Progress (Last-Write-Wins by timestamp)
+    for (const p of merged.progress || []) {
+      const book = bookByHash.get(p.book_hash);
+      if (!book) continue;
+      const incomingTs = toTimestampMs(p.last_opened_at);
+      const localTs = toTimestampMs(book.last_opened_at);
+      const pct = Math.max(0, Math.min(100, Number(p.progress_percent || 0)));
+      if (incomingTs > localTs && (pct > 0 || book.progress_percent === 0)) {
+        const totalCh = Math.max(1, book.total_chapters || 1);
+        const exact = (pct / 100) * totalCh;
+        const chIdx = Math.min(totalCh - 1, Math.floor(exact));
+        const scroll = Math.max(0, Math.min(1, exact - chIdx));
+        db.runSync(
+          `UPDATE books SET progress_percent = ?, current_chapter_index = ?, current_scroll_ratio = ?, last_opened_at = ? WHERE id = ?`,
+          [pct, chIdx, scroll, p.last_opened_at, book.id]
+        );
+      }
+    }
+
+    // 2. Annotations (union by ID + dedupe by exact text per book)
+    for (const a of merged.annotations || []) {
+      const book = bookByHash.get(a.book_hash);
+      if (!book || !a.text?.trim()) continue;
+      const exists = db.getFirstSync<{ id: string }>(
+        `SELECT id FROM annotations WHERE id = ? OR (book_id = ? AND text = ?) LIMIT 1`,
+        [a.id, book.id, a.text]
+      );
+      if (exists) continue;
+      db.runSync(
+        `INSERT INTO annotations (id, book_id, chapter_index, chapter_title, text, note, color, created_at)
+         VALUES (?, ?, 0, ?, ?, ?, ?, ?)`,
+        [
+          a.id || createId(),
+          book.id,
+          a.chapter_title || '',
+          a.text,
+          a.note || '',
+          a.color || 'rgba(255, 220, 120, 0.55)',
+          a.created_at || nowIso(),
+        ]
+      );
+    }
+
+    // 3. Bookmarks (union by ID)
+    for (const bm of merged.bookmarks || []) {
+      const book = bookByHash.get(bm.book_hash);
+      if (!book) continue;
+      const totalCh = Math.max(1, book.total_chapters || 1);
+      const pct = Math.max(0, Math.min(100, Number(bm.progress_percent || 0)));
+      const chIdx = Math.min(totalCh - 1, Math.floor((pct / 100) * totalCh));
+      db.runSync(
+        `INSERT OR IGNORE INTO bookmarks (id, book_id, chapter_index, scroll_ratio, label, chapter_title, progress_percent, created_at)
+         VALUES (?, ?, ?, 0, ?, ?, ?, ?)`,
+        [
+          bm.id || createId(),
+          book.id,
+          chIdx,
+          bm.label || '',
+          bm.chapter_title || '',
+          pct,
+          bm.created_at || nowIso(),
+        ]
+      );
+    }
+
+    // 4. Collections
+    for (const col of merged.collections || []) {
+      if (!col.name?.trim()) continue;
+      const existing = db.getFirstSync<{ id: string }>(
+        `SELECT id FROM collections WHERE id = ? OR lower(name) = lower(?) LIMIT 1`,
+        [col.id, col.name.trim()]
+      );
+      const colId = existing?.id || col.id || createId();
+      if (!existing) {
+        db.runSync(`INSERT INTO collections (id, name, created_at) VALUES (?, ?, ?)`, [
+          colId,
+          col.name.trim(),
+          col.created_at || nowIso(),
+        ]);
+      }
+      for (const bh of col.book_hashes || []) {
+        const book = bookByHash.get(bh);
+        if (!book) continue;
+        db.runSync(
+          `INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?, ?)`,
+          [colId, book.id]
+        );
+      }
+    }
+
+    // 5. Reading Sessions
+    for (const s of merged.reading_sessions || []) {
+      const book = bookByHash.get(s.book_hash);
+      if (!book || !s.day) continue;
+      db.runSync(
+        `INSERT OR IGNORE INTO reading_sessions (id, book_id, duration_seconds, day, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          s.id || createId(),
+          book.id,
+          Math.max(0, Math.round(Number(s.duration_seconds || 0))),
+          s.day,
+          s.created_at || nowIso(),
+        ]
+      );
+    }
+  });
 }
