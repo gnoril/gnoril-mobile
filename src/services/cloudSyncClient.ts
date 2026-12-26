@@ -1,0 +1,144 @@
+import { Platform } from 'react-native';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
+import * as SecureStore from 'expo-secure-store';
+import {
+  listAnnotations,
+  listBookmarks,
+  listBooks,
+  listCollections,
+  listReadingSessions,
+  listTombstones,
+} from '../db/database';
+
+const CLOUD_API_URL = 'https://api.gnoril.com';
+const CLOUD_TOKEN_KEY = 'gnoril_cloud_session_token';
+
+export interface CloudSyncSummary {
+  uploadedBooks: number;
+  syncedAt: string;
+}
+
+async function getCloudToken(): Promise<string> {
+  if (Platform.OS === 'web') return '';
+  return (await SecureStore.getItemAsync(CLOUD_TOKEN_KEY)) || '';
+}
+
+export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
+  const token = await getCloudToken();
+  if (!token) {
+    throw new Error('Sign in with Gnoril Cloud first.');
+  }
+
+  const headers = {
+    'X-Session-Token': token,
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Fetch remote manifest
+  const manifestRes = await fetch(`${CLOUD_API_URL}/v1/sync/manifest`, { headers });
+  if (!manifestRes.ok) {
+    throw new Error(`Cloud manifest failed (${manifestRes.status})`);
+  }
+  const manifestData = (await manifestRes.json()) as {
+    books?: { content_hash: string }[];
+  };
+  const remoteHashes = new Set((manifestData.books || []).map((b) => b.content_hash));
+
+  // 2. Upload local books missing on cloud via S3 presigned URLs
+  const localBooks = listBooks();
+  const hashByLocalId = new Map<string, string>();
+  let uploadedBooks = 0;
+
+  for (const book of localBooks) {
+    const hash = book.content_hash || '';
+    if (!hash) continue;
+    hashByLocalId.set(book.id, hash);
+    if (remoteHashes.has(hash)) continue;
+    if (Platform.OS === 'web' || !book.file_uri.startsWith('file://')) continue;
+
+    const presignRes = await fetch(`${CLOUD_API_URL}/v1/books/upload-url`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ content_hash: hash, file_type: book.file_type }),
+    });
+    if (!presignRes.ok) continue;
+    const { upload_url } = (await presignRes.json()) as { upload_url: string };
+    const uploadResult = await LegacyFileSystem.uploadAsync(upload_url, book.file_uri, {
+      httpMethod: 'PUT',
+      uploadType: LegacyFileSystem.FileSystemUploadType.BINARY_CONTENT,
+    });
+    if (uploadResult.status >= 200 && uploadResult.status < 300) {
+      uploadedBooks += 1;
+    }
+  }
+
+  // 3. Push state (progress, highlights, bookmarks, collections, reading sessions, tombstones)
+  const progress = localBooks
+    .filter((b) => Boolean(b.content_hash))
+    .map((b) => ({
+      book_hash: b.content_hash,
+      progress_percent: b.progress_percent,
+      current_chapter_index: b.current_chapter_index,
+      current_scroll_ratio: b.current_scroll_ratio,
+      last_snippet: b.last_snippet,
+      last_opened_at: b.last_opened_at,
+    }));
+
+  const annotations = listAnnotations()
+    .filter((a) => hashByLocalId.has(a.book_id))
+    .map((a) => ({
+      id: a.id,
+      book_hash: hashByLocalId.get(a.book_id)!,
+      chapter_title: a.chapter_title,
+      text: a.text,
+      note: a.note,
+      color: a.color,
+      created_at: a.created_at,
+    }));
+
+  const bookmarks = listBookmarks()
+    .filter((bm) => hashByLocalId.has(bm.book_id))
+    .map((bm) => ({
+      id: bm.id,
+      book_hash: hashByLocalId.get(bm.book_id)!,
+      label: bm.label,
+      chapter_title: bm.chapter_title,
+      progress_percent: bm.progress_percent,
+      created_at: bm.created_at,
+    }));
+
+  const collections = listCollections().map((c) => ({
+    id: c.id,
+    name: c.name,
+    book_hashes: c.book_ids.map((id) => hashByLocalId.get(id)).filter(Boolean),
+    created_at: c.created_at,
+  }));
+
+  const reading_sessions = listReadingSessions()
+    .filter((s) => hashByLocalId.has(s.book_id))
+    .map((s) => ({
+      id: s.id,
+      book_hash: hashByLocalId.get(s.book_id)!,
+      duration_seconds: s.duration_seconds,
+      day: s.day,
+      created_at: s.created_at,
+    }));
+
+  const stateRes = await fetch(`${CLOUD_API_URL}/v1/sync/state`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      progress,
+      annotations,
+      bookmarks,
+      collections,
+      reading_sessions,
+      tombstones: listTombstones(),
+    }),
+  });
+  if (!stateRes.ok) {
+    throw new Error(`Cloud state sync failed (${stateRes.status})`);
+  }
+
+  return { uploadedBooks, syncedAt: new Date().toISOString() };
+}
