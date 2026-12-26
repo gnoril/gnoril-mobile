@@ -1700,7 +1700,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderBottomWidth: 1,
     gap: 6,
   },
   topIconBtn: {

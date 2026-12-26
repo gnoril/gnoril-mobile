@@ -20,7 +20,7 @@ import {
   unpairDesktop,
 } from '../../src/services/lanSyncClient';
 import { useAppStore } from '../../src/stores/appStore';
-import type { ThemeMode } from '../../src/theme/palettes';
+import { DESKTOP_PALETTES, type ThemeMode } from '../../src/theme/palettes';
 
 const PROVIDER_PRESETS = [
   { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
@@ -31,10 +31,12 @@ const PROVIDER_PRESETS = [
 
 export default function SettingsScreen() {
   const palette = useAppStore((s) => s.palette);
+  const paletteId = useAppStore((s) => s.paletteId);
   const theme = useAppStore((s) => s.theme);
   const readerSettings = useAppStore((s) => s.readerSettings);
   const llmSettings = useAppStore((s) => s.llmSettings);
   const setTheme = useAppStore((s) => s.setTheme);
+  const setPalette = useAppStore((s) => s.setPalette);
   const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
   const updateLlmSettings = useAppStore((s) => s.updateLlmSettings);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
@@ -176,6 +178,56 @@ export default function SettingsScreen() {
               );
             })}
           </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {DESKTOP_PALETTES.map((p) => {
+              const active = paletteId === p.id;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  onPress={() => setPalette(p.id)}
+                  style={{
+                    width: '48%',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: active ? 1.5 : 1,
+                    borderColor: active ? palette.accent : palette.border,
+                    backgroundColor: active ? palette.accentSoft : palette.surfaceAlt,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', gap: 2 }}>
+                    {p.swatches.slice(0, 3).map((hex, i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: 4.5,
+                          backgroundColor: hex,
+                          borderWidth: 0.5,
+                          borderColor: 'rgba(128,128,128,0.35)',
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      fontWeight: active ? '700' : '500',
+                      color: palette.text,
+                    }}
+                  >
+                    {p.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {/* Reader Typography */}
@@ -210,6 +262,56 @@ export default function SettingsScreen() {
                     }}
                   >
                     {f}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {DESKTOP_PALETTES.map((p) => {
+              const active = paletteId === p.id;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  onPress={() => setPalette(p.id)}
+                  style={{
+                    width: '48%',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: active ? 1.5 : 1,
+                    borderColor: active ? palette.accent : palette.border,
+                    backgroundColor: active ? palette.accentSoft : palette.surfaceAlt,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', gap: 2 }}>
+                    {p.swatches.slice(0, 3).map((hex, i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: 4.5,
+                          backgroundColor: hex,
+                          borderWidth: 0.5,
+                          borderColor: 'rgba(128,128,128,0.35)',
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      fontWeight: active ? '700' : '500',
+                      color: palette.text,
+                    }}
+                  >
+                    {p.name}
                   </Text>
                 </TouchableOpacity>
               );
