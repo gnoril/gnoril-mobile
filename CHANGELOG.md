@@ -4,6 +4,15 @@ All notable changes to Gnoril Mobile are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
+### Added
+- **Local Wi-Fi Sync**: pair directly with Gnoril Desktop on the same LAN using a one-time 6-digit code to sync EPUB/PDF books, reading progress, highlights, bookmarks, collections, and reading streaks with zero cloud dependency — @thlurte
+- **LAN Network Permissions**: configured Android cleartext LAN support and iOS local networking permissions for release builds — @thlurte
+
+### Performance
+- **Per-ABI Android Release APKs**: split release builds into dedicated `arm64-v8a` and `armeabi-v7a` APKs (dropping x86/x86_64 emulators), cutting APK size by ~4× and speeding up CI builds (#10) — @thlurte
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
