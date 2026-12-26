@@ -21,6 +21,7 @@ import {
   FolderPlus,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -32,6 +33,7 @@ import {
   toggleBookInCollection,
 } from '../../src/db/database';
 import { importSampleBook, pickAndImportBook } from '../../src/services/bookImporter';
+import { getLanSyncPairing, syncWithDesktop } from '../../src/services/lanSyncClient';
 import { useAppStore } from '../../src/stores/appStore';
 import type { Book } from '../../src/types';
 
@@ -58,6 +60,8 @@ export default function LibraryScreen() {
   const removeBook = useAppStore((s) => s.removeBook);
 
   const [importing, setImporting] = useState(false);
+  const [paired, setPaired] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [search, setSearch] = useState('');
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [newColOpen, setNewColOpen] = useState(false);
@@ -67,8 +71,28 @@ export default function LibraryScreen() {
   useFocusEffect(
     useCallback(() => {
       refreshLibrary();
+      void getLanSyncPairing().then((p) => setPaired(Boolean(p)));
     }, [refreshLibrary])
   );
+
+  const handleQuickSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await syncWithDesktop();
+      refreshLibrary();
+      if (res.downloadedBooks > 0 || res.uploadedBooks > 0) {
+        Alert.alert(
+          'Synced',
+          `${res.downloadedBooks} downloaded, ${res.uploadedBooks} uploaded.`
+        );
+      }
+    } catch (err: any) {
+      Alert.alert('Sync failed', err?.message || 'Could not reach Desktop on Wi-Fi.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleImport = async () => {
     try {
@@ -134,20 +158,45 @@ export default function LibraryScreen() {
           )}
         </View>
 
-        <TouchableOpacity
-          onPress={handleImport}
-          disabled={importing}
-          style={[styles.importBtn, { backgroundColor: palette.accent }]}
-        >
-          {importing ? (
-            <ActivityIndicator size="small" color={palette.accentText} />
-          ) : (
-            <>
-              <Plus size={15} color={palette.accentText} />
-              <Text style={[styles.importText, { color: palette.accentText }]}>Import</Text>
-            </>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {paired && (
+            <TouchableOpacity
+              onPress={handleQuickSync}
+              disabled={syncing}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: palette.border,
+                backgroundColor: palette.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              accessibilityLabel="Sync with Desktop"
+            >
+              {syncing ? (
+                <ActivityIndicator size="small" color={palette.textMuted} />
+              ) : (
+                <RefreshCw size={15} color={palette.text} />
+              )}
+            </TouchableOpacity>
           )}
-        </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleImport}
+            disabled={importing}
+            style={[styles.importBtn, { backgroundColor: palette.accent }]}
+          >
+            {importing ? (
+              <ActivityIndicator size="small" color={palette.accentText} />
+            ) : (
+              <>
+                <Plus size={15} color={palette.accentText} />
+                <Text style={[styles.importText, { color: palette.accentText }]}>Import</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
