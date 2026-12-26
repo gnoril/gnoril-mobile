@@ -402,6 +402,9 @@ export async function syncWithDesktop(
   const progressPayload = Array.from(localByHash.entries()).map(([hash, b]) => ({
     book_hash: hash,
     progress_percent: b.progress_percent,
+    current_chapter_index: b.current_chapter_index,
+    current_scroll_ratio: b.current_scroll_ratio,
+    last_snippet: b.last_snippet,
     last_opened_at: b.last_opened_at,
   }));
 
