@@ -647,10 +647,10 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     overflow: 'hidden',
   },
-  bookCover: { width: '100%', height: 170 },
+  bookCover: { width: '100%', aspectRatio: 2 / 3 },
   bookCoverFallback: {
     width: '100%',
-    height: 170,
+    aspectRatio: 2 / 3,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,

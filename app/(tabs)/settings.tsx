@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -11,7 +13,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, Cpu, Palette, RefreshCw, Type, Unlink, Wifi } from 'lucide-react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Check, Cpu, Palette, QrCode, RefreshCw, Type, Unlink, Wifi, X } from 'lucide-react-native';
 import { type StoredLanSyncConfig } from '../../src/db/database';
 import {
   getLanSyncPairing,
@@ -20,7 +23,7 @@ import {
   unpairDesktop,
 } from '../../src/services/lanSyncClient';
 import { useAppStore } from '../../src/stores/appStore';
-import type { ThemeMode } from '../../src/theme/palettes';
+import { DESKTOP_PALETTES, type ThemeMode } from '../../src/theme/palettes';
 
 const PROVIDER_PRESETS = [
   { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
@@ -31,10 +34,12 @@ const PROVIDER_PRESETS = [
 
 export default function SettingsScreen() {
   const palette = useAppStore((s) => s.palette);
+  const paletteId = useAppStore((s) => s.paletteId);
   const theme = useAppStore((s) => s.theme);
   const readerSettings = useAppStore((s) => s.readerSettings);
   const llmSettings = useAppStore((s) => s.llmSettings);
   const setTheme = useAppStore((s) => s.setTheme);
+  const setPalette = useAppStore((s) => s.setPalette);
   const updateReaderSettings = useAppStore((s) => s.updateReaderSettings);
   const updateLlmSettings = useAppStore((s) => s.updateLlmSettings);
   const refreshLibrary = useAppStore((s) => s.refreshLibrary);
@@ -51,6 +56,49 @@ export default function SettingsScreen() {
   const [lanCodeInput, setLanCodeInput] = useState('');
   const [lanBusy, setLanBusy] = useState(false);
   const [lanStatusText, setLanStatusText] = useState('');
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrLocked, setQrLocked] = useState(false);
+  const [cameraPerm, requestCameraPerm] = useCameraPermissions();
+
+  const handleOpenQrScanner = async () => {
+    if (Platform.OS === 'web') {
+      Alert.alert('Not supported on web', 'Enter the Desktop address and 6-digit code manually.');
+      return;
+    }
+    if (!cameraPerm?.granted) {
+      const res = await requestCameraPerm();
+      if (!res.granted) {
+        Alert.alert('Camera permission needed', 'Allow camera access to scan Desktop’s QR code.');
+        return;
+      }
+    }
+    setQrLocked(false);
+    setQrOpen(true);
+  };
+
+  const handleQrScanned = async (data: string) => {
+    if (qrLocked) return;
+    setQrLocked(true);
+    setQrOpen(false);
+    try {
+      const parsed = JSON.parse(data) as { url?: string; code?: string };
+      if (!parsed.url || !parsed.code) {
+        throw new Error('QR code is missing Desktop URL or pairing code.');
+      }
+      setLanUrlInput(parsed.url);
+      setLanCodeInput(String(parsed.code));
+      setLanBusy(true);
+      setLanStatusText('Pairing with Desktop…');
+      const paired = await pairWithDesktop(parsed.url, String(parsed.code));
+      setLanPairing(paired);
+      setLanCodeInput('');
+      setLanStatusText(`Paired with ${paired.serverName}. Tap Sync Now to transfer your library.`);
+    } catch (err: any) {
+      setLanStatusText(err?.message || 'Invalid pairing QR code.');
+    } finally {
+      setLanBusy(false);
+    }
+  };
 
   useEffect(() => {
     void getLanSyncPairing().then((p) => {
@@ -176,6 +224,56 @@ export default function SettingsScreen() {
               );
             })}
           </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {DESKTOP_PALETTES.map((p) => {
+              const active = paletteId === p.id;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  onPress={() => setPalette(p.id)}
+                  style={{
+                    width: '48%',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: active ? 1.5 : 1,
+                    borderColor: active ? palette.accent : palette.border,
+                    backgroundColor: active ? palette.accentSoft : palette.surfaceAlt,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', gap: 2 }}>
+                    {p.swatches.slice(0, 3).map((hex, i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: 4.5,
+                          backgroundColor: hex,
+                          borderWidth: 0.5,
+                          borderColor: 'rgba(128,128,128,0.35)',
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      fontWeight: active ? '700' : '500',
+                      color: palette.text,
+                    }}
+                  >
+                    {p.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {/* Reader Typography */}
@@ -210,6 +308,56 @@ export default function SettingsScreen() {
                     }}
                   >
                     {f}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {DESKTOP_PALETTES.map((p) => {
+              const active = paletteId === p.id;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  onPress={() => setPalette(p.id)}
+                  style={{
+                    width: '48%',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: active ? 1.5 : 1,
+                    borderColor: active ? palette.accent : palette.border,
+                    backgroundColor: active ? palette.accentSoft : palette.surfaceAlt,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', gap: 2 }}>
+                    {p.swatches.slice(0, 3).map((hex, i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: 4.5,
+                          backgroundColor: hex,
+                          borderWidth: 0.5,
+                          borderColor: 'rgba(128,128,128,0.35)',
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      fontWeight: active ? '700' : '500',
+                      color: palette.text,
+                    }}
+                  >
+                    {p.name}
                   </Text>
                 </TouchableOpacity>
               );
@@ -385,22 +533,76 @@ export default function SettingsScreen() {
                 />
               </View>
 
-              <TouchableOpacity
-                onPress={handlePairDesktop}
-                disabled={lanBusy}
-                style={[styles.saveBtn, { backgroundColor: palette.accent }]}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  onPress={handlePairDesktop}
+                  disabled={lanBusy}
+                  style={[styles.saveBtn, { flex: 1, backgroundColor: palette.accent }]}
+                >
+                  {lanBusy ? (
+                    <ActivityIndicator size="small" color={palette.accentText} />
+                  ) : (
+                    <>
+                      <Wifi size={15} color={palette.accentText} />
+                      <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
+                        Pair with Desktop
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleOpenQrScanner}
+                  disabled={lanBusy}
+                  style={[
+                    styles.saveBtn,
+                    {
+                      paddingHorizontal: 14,
+                      backgroundColor: palette.surfaceAlt,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                  accessibilityLabel="Scan QR code"
+                >
+                  <QrCode size={16} color={palette.text} />
+                  <Text style={[styles.saveBtnText, { color: palette.text }]}>Scan QR</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Modal
+                visible={qrOpen}
+                animationType="slide"
+                onRequestClose={() => setQrOpen(false)}
               >
-                {lanBusy ? (
-                  <ActivityIndicator size="small" color={palette.accentText} />
-                ) : (
-                  <>
-                    <Wifi size={15} color={palette.accentText} />
-                    <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
-                      Pair with Desktop
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
+                <View style={{ flex: 1, backgroundColor: '#000' }}>
+                  <CameraView
+                    style={{ flex: 1 }}
+                    facing="back"
+                    barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                    onBarcodeScanned={({ data }) => {
+                      void handleQrScanned(data);
+                    }}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setQrOpen(false)}
+                    style={{
+                      position: 'absolute',
+                      top: 52,
+                      right: 20,
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      backgroundColor: 'rgba(0,0,0,0.65)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    accessibilityLabel="Close scanner"
+                  >
+                    <X size={20} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+              </Modal>
             </>
           ) : (
             <>
@@ -489,7 +691,6 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 18,
     paddingVertical: 14,
-    borderBottomWidth: 1,
   },
   title: { fontSize: 20, fontWeight: '800' },
   content: { padding: 16, gap: 16, paddingBottom: 40 },
