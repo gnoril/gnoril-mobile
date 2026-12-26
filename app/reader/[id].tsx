@@ -182,7 +182,7 @@ function buildReaderDocument(params: {
     margin: 1.2em auto;
     border-radius: 6px;
   }
-  a { color: inherit; text-decoration: underline; text-decoration-color: ${muted}; }
+  a { color: inherit; text-decoration: none; }
   mark.gnoril-hl {
     color: inherit;
     border-radius: 3px;
