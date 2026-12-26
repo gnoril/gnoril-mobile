@@ -4,6 +4,18 @@ All notable changes to Gnoril Mobile are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-26
+
+### Added
+- **Library Quick Sync Button**: one-tap **Sync** icon beside **Import** on the Library header when paired with Desktop (#20, #22) — @thlurte
+- **Book Deletion Tombstones**: deleting a synced book records a `book` tombstone by `content_hash` and applies incoming `book` tombstones during sync (#17, #21) — @thlurte
+
+### Fixed
+- **Text-Aligned Desktop Embeddings**: aligns Desktop-synced `jina-embeddings-v2-small-en` vectors by normalized chunk text instead of raw `chunk_id` index (#19, #21) — @thlurte
+
+### Performance
+- **Streaming LAN Downloads**: downloads EPUB/PDF files directly to disk via `File.downloadFileAsync` without buffering full files in RAM (#15) — @thlurte
+
 ## [0.1.2] - 2026-12-26
 
 ### Fixed
