@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { createId, insertBookWithChunks } from '../db/database';
 import { indexPendingLibraryVectors } from './embeddings';
 import { parseEpubFromBase64 } from './epubParser';
@@ -125,11 +126,12 @@ export async function pickAndImportBook(): Promise<Book | null> {
   const booksDir = ensureDir('books');
   const ext = isPdf ? 'pdf' : 'epub';
   const destFile = new File(booksDir, `${bookId}.${ext}`);
-  const srcFile = new File(asset.uri);
-  srcFile.copy(destFile);
+  await LegacyFileSystem.copyAsync({ from: asset.uri, to: destFile.uri });
 
   if (isEpub) {
-    const base64 = await destFile.base64();
+    const base64 = await LegacyFileSystem.readAsStringAsync(destFile.uri, {
+      encoding: LegacyFileSystem.EncodingType.Base64,
+    });
     const parsed = await parseEpubFromBase64(base64, fallbackTitle);
 
     let coverUri = '';

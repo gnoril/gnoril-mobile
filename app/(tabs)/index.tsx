@@ -36,7 +36,8 @@ import { getLanSyncPairing, syncWithDesktop } from '../../src/services/lanSyncCl
 import { useAppStore } from '../../src/stores/appStore';
 import type { Book } from '../../src/types';
 
-const GNORIL_LOGO = require('../../assets/images/gnoril.png');
+const GNORIL_LOGO_DARK = require('../../assets/images/gnoril.png');
+const GNORIL_LOGO_LIGHT = require('../../assets/images/gnoril-light.png');
 
 function formatTimeLeft(book: Book): string {
   if (!book.total_words) return '';
@@ -52,6 +53,7 @@ function formatTimeLeft(book: Book): string {
 export default function LibraryScreen() {
   const router = useRouter();
   const palette = useAppStore((s) => s.palette);
+  const theme = useAppStore((s) => s.theme);
   const books = useAppStore((s) => s.books);
   const collections = useAppStore((s) => s.collections);
   const stats = useAppStore((s) => s.stats);
@@ -138,7 +140,7 @@ export default function LibraryScreen() {
       <View style={[styles.header, { borderBottomColor: palette.border }]}>
         <View style={styles.brandRow}>
           <Image
-            source={GNORIL_LOGO}
+            source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
             style={[styles.brandLogo, { tintColor: palette.text }]}
             resizeMode="contain"
           />
@@ -202,8 +204,6 @@ export default function LibraryScreen() {
       >
         {books.length === 0 ? (
           <View style={styles.emptyCard}>
-            <BookOpen size={30} color={palette.textMuted} />
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>No books yet</Text>
             <TouchableOpacity
               onPress={handleImport}
               style={[styles.primaryBtn, { backgroundColor: palette.accent, paddingHorizontal: 22 }]}
