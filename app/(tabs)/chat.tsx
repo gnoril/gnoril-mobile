@@ -39,12 +39,14 @@ import { useAppStore } from '../../src/stores/appStore';
 import { MarkdownLite } from '../../src/components/MarkdownLite';
 import type { ChatCitation, ChatMessage, ChatSession } from '../../src/types';
 
-const GNORIL_LOGO = require('../../assets/images/gnoril.png');
+const GNORIL_LOGO_DARK = require('../../assets/images/gnoril.png');
+const GNORIL_LOGO_LIGHT = require('../../assets/images/gnoril-light.png');
 
 export default function ChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const palette = useAppStore((s) => s.palette);
+  const theme = useAppStore((s) => s.theme);
   const books = useAppStore((s) => s.books);
   const llmSettings = useAppStore((s) => s.llmSettings);
 
@@ -253,7 +255,7 @@ export default function ChatScreen() {
         {messages.length === 0 ? (
           <View style={styles.emptyWrap}>
             <Image
-              source={GNORIL_LOGO}
+              source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
               style={[styles.emptyLogo, { tintColor: palette.text }]}
               resizeMode="contain"
             />
