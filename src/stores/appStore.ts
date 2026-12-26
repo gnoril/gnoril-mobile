@@ -7,6 +7,7 @@ import {
   getReadingStats,
   listBooks,
   listCollections,
+  loadLanSyncConfig,
   loadStoredSettings,
   saveStoredSettings,
 } from '../db/database';
@@ -16,6 +17,7 @@ import {
   getEmbeddingModelStatus,
   indexPendingLibraryVectors,
 } from '../services/embeddings';
+import { syncWithDesktop } from '../services/lanSyncClient';
 import { PALETTES, type Palette, type ThemeMode } from '../theme/palettes';
 import {
   DEFAULT_LLM_SETTINGS,
@@ -96,6 +98,20 @@ export const useAppStore = create<AppState>((set, get) => ({
             await indexPendingLibraryVectors();
           } catch {
             // Silent background retry on next launch when offline
+          }
+        })();
+      }
+      // Silently auto-sync with paired Desktop on app launch
+      if (Platform.OS !== 'web') {
+        void (async () => {
+          try {
+            const cfg = loadLanSyncConfig();
+            if (cfg.serverUrl && cfg.pairedAt) {
+              await syncWithDesktop();
+              get().refreshLibrary();
+            }
+          } catch {
+            // Silent when Desktop is offline or on a different Wi-Fi network
           }
         })();
       }
