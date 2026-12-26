@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { Directory, File, Paths } from 'expo-file-system';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
 import {
   applySyncedState,
   createId,
@@ -304,22 +305,35 @@ async function uploadBookToDesktop(
   book: Book,
   contentHash: string
 ): Promise<void> {
-  const b64 = await readBookBase64(book.file_uri);
-  const bytes = base64ToBytes(b64);
   const ext = book.file_type === 'pdf' ? 'pdf' : 'epub';
   const safeFileName = `${book.title.replace(/[^\w.\-\s]/g, '').trim() || book.id}.${ext}`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/octet-stream',
+    'X-Filename': encodeURIComponent(safeFileName),
+    'X-File-Type': book.file_type,
+    'X-Content-Hash': contentHash,
+    'X-Title': encodeURIComponent(book.title),
+    'X-Author': encodeURIComponent(book.author),
+  };
 
+  if (Platform.OS !== 'web' && book.file_uri.startsWith('file://')) {
+    const result = await LegacyFileSystem.uploadAsync(`${serverUrl}/sync/books/upload`, book.file_uri, {
+      httpMethod: 'POST',
+      uploadType: LegacyFileSystem.FileSystemUploadType.BINARY_CONTENT,
+      headers,
+    });
+    if (result.status < 200 || result.status >= 300) {
+      throw new Error(`Upload failed for “${book.title}”: ${(result.body || '').slice(0, 120) || result.status}`);
+    }
+    return;
+  }
+
+  const b64 = await readBookBase64(book.file_uri);
+  const bytes = base64ToBytes(b64);
   const res = await fetch(`${serverUrl}/sync/books/upload`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/octet-stream',
-      'X-Filename': encodeURIComponent(safeFileName),
-      'X-File-Type': book.file_type,
-      'X-Content-Hash': contentHash,
-      'X-Title': encodeURIComponent(book.title),
-      'X-Author': encodeURIComponent(book.author),
-    },
+    headers,
     body: bytes as any,
   });
   if (!res.ok) {
