@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -52,6 +53,9 @@ function formatTimeLeft(book: Book): string {
 
 export default function LibraryScreen() {
   const router = useRouter();
+  const { width: screenWidth } = useWindowDimensions();
+  const numCols = screenWidth >= 900 ? 4 : screenWidth >= 600 ? 3 : 2;
+  const cardWidth = Math.floor((screenWidth - 36 - (numCols - 1) * 12) / numCols);
   const palette = useAppStore((s) => s.palette);
   const theme = useAppStore((s) => s.theme);
   const books = useAppStore((s) => s.books);
@@ -377,7 +381,10 @@ export default function LibraryScreen() {
                   activeOpacity={0.85}
                   onPress={() => openBook(book)}
                   onLongPress={() => setManageBook(book)}
-                  style={[styles.bookCard, { backgroundColor: palette.surface, borderColor: palette.border }]}
+                  style={[
+                    styles.bookCard,
+                    { width: cardWidth, backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}
                 >
                   {book.cover_uri ? (
                     <Image source={{ uri: book.cover_uri }} style={styles.bookCover} resizeMode="cover" />
