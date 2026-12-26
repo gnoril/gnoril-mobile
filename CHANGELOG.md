@@ -4,6 +4,11 @@ All notable changes to Gnoril Mobile are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
+### Fixed
+- **Startup Crash (`Cannot read property 'install' of null`)**: lazily load `onnxruntime-react-native` only during inference when `NativeModules.Onnxruntime` is available, preventing the release APK from crashing at launch — @thlurte
+
 ## [0.1.1] - 2026-12-26
 
 ### Added
