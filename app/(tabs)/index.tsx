@@ -137,19 +137,13 @@ export default function LibraryScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
       {/* Top Header */}
-      <View style={[styles.header, { borderBottomColor: palette.border }]}>
+      <View style={styles.header}>
         <View style={styles.brandRow}>
           <Image
             source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
             style={[styles.brandLogo, { tintColor: palette.text }]}
             resizeMode="contain"
           />
-          {stats.currentStreak > 0 && (
-            <View style={[styles.streakPill, { backgroundColor: palette.surfaceAlt, borderColor: palette.border }]}>
-              <Flame size={12} color="#f59e0b" />
-              <Text style={[styles.streakText, { color: palette.text }]}>{stats.currentStreak}d</Text>
-            </View>
-          )}
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -396,7 +390,7 @@ export default function LibraryScreen() {
                     </View>
                   )}
                   <View style={styles.bookInfo}>
-                    <Text style={[styles.bookTitle, { color: palette.text }]} numberOfLines={2}>
+                    <Text style={[styles.bookTitle, { color: palette.text }]} numberOfLines={1}>
                       {book.title}
                     </Text>
                     <Text style={[styles.bookAuthor, { color: palette.textMuted }]} numberOfLines={1}>
@@ -526,7 +520,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     paddingVertical: 12,
-    borderBottomWidth: 1,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   brandLogo: { width: 32, height: 32, marginHorizontal: 4, marginVertical: 2 },
@@ -663,13 +656,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   bookBadge: { fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  bookInfo: { padding: 10, gap: 3 },
-  bookTitle: { fontSize: 13, fontWeight: '700', lineHeight: 17 },
-  bookAuthor: { fontSize: 11 },
-  bookProgressWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
-  miniTrack: { flex: 1, height: 4, borderRadius: 2, overflow: 'hidden' },
-  miniFill: { height: '100%', borderRadius: 2 },
-  miniPct: { fontSize: 10, fontWeight: '600' },
+  bookInfo: { paddingHorizontal: 8, paddingVertical: 7, gap: 2 },
+  bookTitle: { fontSize: 12, fontWeight: '600', lineHeight: 15 },
+  bookAuthor: { fontSize: 10 },
+  bookProgressWrap: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
+  miniTrack: { flex: 1, height: 3, borderRadius: 1.5, overflow: 'hidden' },
+  miniFill: { height: '100%', borderRadius: 1.5 },
+  miniPct: { fontSize: 9, fontWeight: '600' },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',
