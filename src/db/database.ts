@@ -304,6 +304,13 @@ export function updateBookContentHash(bookId: string, contentHash: string): void
 
 export function deleteBook(bookId: string): void {
   const db = getDb();
+  const row = db.getFirstSync<{ content_hash?: string }>(
+    `SELECT content_hash FROM books WHERE id = ?`,
+    [bookId]
+  );
+  if (row?.content_hash && row.content_hash.length === 64) {
+    recordTombstone('book', row.content_hash);
+  }
   db.withTransactionSync(() => {
     if (ftsAvailable) {
       try {
@@ -1044,6 +1051,21 @@ export function applySyncedState(
         db.runSync(`DELETE FROM bookmarks WHERE id = ?`, [t.entity_id]);
       } else if (t.entity_type === 'collection') {
         db.runSync(`DELETE FROM collections WHERE id = ?`, [t.entity_id]);
+      } else if (t.entity_type === 'book') {
+        const target = db.getFirstSync<{ id: string }>(
+          `SELECT id FROM books WHERE content_hash = ?`,
+          [t.entity_id]
+        );
+        if (target) {
+          if (ftsAvailable) {
+            try {
+              db.runSync(`DELETE FROM chunks_fts WHERE book_id = ?`, [target.id]);
+            } catch {
+              // ignore
+            }
+          }
+          db.runSync(`DELETE FROM books WHERE id = ?`, [target.id]);
+        }
       }
     }
 
