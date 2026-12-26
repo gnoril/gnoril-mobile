@@ -184,11 +184,21 @@ export async function parseEpubFromBase64(
   if (coverItemId && manifest.has(coverItemId)) {
     const coverEntry = manifest.get(coverItemId)!;
     const coverPath = resolveRelativePath(opfDir, coverEntry.href);
-    const coverFile = zip.file(coverPath);
+    const coverFile = zip.file(coverPath) || zip.file(decodeURIComponent(coverPath));
     if (coverFile) {
       coverBase64 = await coverFile.async('base64');
       if (coverEntry.mediaType.includes('png')) coverExt = 'png';
       else if (coverEntry.mediaType.includes('webp')) coverExt = 'webp';
+    }
+  }
+  if (!coverBase64) {
+    const fallbackName = Object.keys(zip.files).find(
+      (name) => !zip.files[name].dir && /cover\.(jpe?g|png|webp)$/i.test(name)
+    );
+    if (fallbackName) {
+      coverBase64 = await zip.files[fallbackName].async('base64');
+      if (/\.png$/i.test(fallbackName)) coverExt = 'png';
+      else if (/\.webp$/i.test(fallbackName)) coverExt = 'webp';
     }
   }
 
