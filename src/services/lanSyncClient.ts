@@ -223,7 +223,7 @@ async function downloadBookFromDesktop(
       parsed.chunks
     );
     updateBookContentHash(saved.id, remote.content_hash);
-    // Prefer pulling Desktop's pre-computed jina-embeddings-v2-small-en vectors instead of re-embedding on phone
+    // Prefer pulling Desktop's pre-computed jina-embeddings-v2-small-en vectors aligned by normalized text
     void (async () => {
       try {
         const embRes = await fetch(`${serverUrl}/sync/books/${remote.content_hash}/embeddings`, {
@@ -233,13 +233,21 @@ async function downloadBookFromDesktop(
           const embData = await embRes.json();
           const list = Array.isArray(embData?.embeddings) ? embData.embeddings : [];
           if (list.length > 0) {
+            const normText = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 240);
+            const localByNorm = new Map<string, number>();
+            for (const ch of parsed.chunks) {
+              localByNorm.set(normText(ch.text), ch.chunk_id);
+            }
             const entries: { book_id: string; chunk_id: number; embedding: Float32Array }[] = [];
             for (const item of list) {
               const raw = base64ToBytes(String(item.b64 || ''));
-              if (raw.byteLength >= 4 && raw.byteLength % 4 === 0) {
-                const f32 = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
-                entries.push({ book_id: saved.id, chunk_id: Number(item.chunk_id), embedding: f32 });
-              }
+              if (raw.byteLength < 4 || raw.byteLength % 4 !== 0) continue;
+              const matchedChunkId = item.text
+                ? localByNorm.get(normText(String(item.text)))
+                : Number(item.chunk_id);
+              if (matchedChunkId === undefined) continue;
+              const f32 = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+              entries.push({ book_id: saved.id, chunk_id: matchedChunkId, embedding: f32 });
             }
             if (entries.length > 0) {
               saveChunkEmbeddings(entries);
