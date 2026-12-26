@@ -170,6 +170,14 @@ jobs:
       - name: Expo Prebuild (iOS)
         run: npx expo prebuild --platform ios --clean --non-interactive
 
+      - name: Install CocoaPods dependencies
+        run: |
+          cd ios
+          ls -la
+          if ! ls *.xcworkspace >/dev/null 2>&1; then
+            pod install --repo-update
+          fi
+
       - name: Build unsigned iOS Release app
         run: |
           cd ios
