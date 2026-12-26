@@ -4,6 +4,15 @@ All notable changes to Gnoril Mobile are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-26
+
+### Added
+- **Unsigned iOS `.ipa` Release Build**: added a `build-ios` job on `macos-latest` to generate `gnoril-mobile-v<version>-ios-unsigned.ipa` + SHA-256 checksum for sideloading via AltStore/SideStore/Sideloadly (#27) — @thlurte
+- **Automatic ONNX Model Download**: downloads the on-device embedding model in the background on startup and removed the manual download card from Settings (#25) — @thlurte
+
+### Changed
+- **Minimal Library UI & In-App Logo**: removed the sample book section, changed the Import button to an icon, and switched the in-app header logo to `gnoril.png` with internal padding (#26) — @thlurte
+
 ## [0.1.3] - 2026-12-26
 
 ### Added
