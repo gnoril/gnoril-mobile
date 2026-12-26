@@ -352,6 +352,10 @@ export function createAnnotation(input: {
   return item;
 }
 
+export function listTombstones(): { entity_type: string; entity_id: string; deleted_at: string }[] {
+  return [];
+}
+
 export function deleteAnnotation(id: string): void {
   const s = loadState();
   s.annotations = s.annotations.filter((a) => a.id !== id);

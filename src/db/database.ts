@@ -157,6 +157,15 @@ export function getDb(): SQLite.SQLiteDatabase {
     // Column already exists on fresh or migrated DBs
   }
 
+  db.execSync(`
+    CREATE TABLE IF NOT EXISTS sync_tombstones (
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      PRIMARY KEY (entity_type, entity_id)
+    );
+  `);
+
   try {
     db.execSync(`
       CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
@@ -628,7 +637,23 @@ export function createAnnotation(input: {
   };
 }
 
+function recordTombstone(entityType: string, entityId: string): void {
+  getDb().runSync(
+    `INSERT INTO sync_tombstones (entity_type, entity_id, deleted_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(entity_type, entity_id) DO UPDATE SET deleted_at = excluded.deleted_at`,
+    [entityType, entityId, nowIso()]
+  );
+}
+
+export function listTombstones(): { entity_type: string; entity_id: string; deleted_at: string }[] {
+  return getDb().getAllSync(
+    `SELECT entity_type, entity_id, deleted_at FROM sync_tombstones ORDER BY deleted_at DESC LIMIT 1000`
+  );
+}
+
 export function deleteAnnotation(id: string): void {
+  recordTombstone('annotation', id);
   getDb().runSync(`DELETE FROM annotations WHERE id = ?`, [id]);
 }
 
@@ -683,6 +708,7 @@ export function createBookmark(input: {
 }
 
 export function deleteBookmark(id: string): void {
+  recordTombstone('bookmark', id);
   getDb().runSync(`DELETE FROM bookmarks WHERE id = ?`, [id]);
 }
 
@@ -716,6 +742,7 @@ export function createCollection(name: string): Collection {
 }
 
 export function deleteCollection(id: string): void {
+  recordTombstone('collection', id);
   getDb().runSync(`DELETE FROM collections WHERE id = ?`, [id]);
 }
 
@@ -991,11 +1018,35 @@ export function applySyncedState(
       day: string;
       created_at: string;
     }[];
+    tombstones?: {
+      entity_type: string;
+      entity_id: string;
+      deleted_at: string;
+    }[];
   },
   bookByHash: Map<string, Book>
 ): void {
   const db = getDb();
   db.withTransactionSync(() => {
+    // 0. Apply incoming tombstones
+    for (const t of merged.tombstones || []) {
+      if (!t.entity_type || !t.entity_id) continue;
+      db.runSync(
+        `INSERT INTO sync_tombstones (entity_type, entity_id, deleted_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(entity_type, entity_id) DO UPDATE SET
+           deleted_at = CASE WHEN excluded.deleted_at > sync_tombstones.deleted_at THEN excluded.deleted_at ELSE sync_tombstones.deleted_at END`,
+        [t.entity_type, t.entity_id, t.deleted_at || nowIso()]
+      );
+      if (t.entity_type === 'annotation') {
+        db.runSync(`DELETE FROM annotations WHERE id = ?`, [t.entity_id]);
+      } else if (t.entity_type === 'bookmark') {
+        db.runSync(`DELETE FROM bookmarks WHERE id = ?`, [t.entity_id]);
+      } else if (t.entity_type === 'collection') {
+        db.runSync(`DELETE FROM collections WHERE id = ?`, [t.entity_id]);
+      }
+    }
+
     // 1. Progress (Last-Write-Wins by timestamp)
     for (const p of merged.progress || []) {
       const book = bookByHash.get(p.book_hash);
