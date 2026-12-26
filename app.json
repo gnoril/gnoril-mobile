@@ -43,6 +43,7 @@
       ],
       "onnxruntime-react-native",
       "./scripts/with-lan-network.js",
+      "./scripts/with-no-webview-action-mode.js",
       [
         "expo-splash-screen",
         {
