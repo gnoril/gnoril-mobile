@@ -1,6 +1,6 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
-import { InferenceSession, Tensor } from 'onnxruntime-react-native';
+import type { InferenceSession, Tensor } from 'onnxruntime-react-native';
 import { getUnembeddedChunks, saveChunkEmbeddings } from '../db/database';
 import { WordPieceTokenizer, meanPoolAndNormalize } from './wordpiece';
 
@@ -20,8 +20,19 @@ export interface EmbeddingModelStatus {
   modelId: string;
 }
 
+let ortModuleCache: typeof import('onnxruntime-react-native') | null = null;
 let sessionPromise: Promise<InferenceSession> | null = null;
 let tokenizerCache: WordPieceTokenizer | null = null;
+
+function loadOrt(): typeof import('onnxruntime-react-native') | null {
+  if (Platform.OS === 'web' || !NativeModules?.Onnxruntime) return null;
+  if (!ortModuleCache) {
+    // Lazy require avoids crashing at startup if native module is unavailable
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    ortModuleCache = require('onnxruntime-react-native');
+  }
+  return ortModuleCache;
+}
 
 function getModelFiles(): { dir: Directory; modelFile: File; vocabFile: File } {
   const dir = new Directory(Paths.document, MODEL_SUBDIR);
@@ -82,9 +93,13 @@ export async function deleteEmbeddingModel(): Promise<void> {
 }
 
 async function ensureSessionAndTokenizer(): Promise<{
+  ort: typeof import('onnxruntime-react-native');
   session: InferenceSession;
   tokenizer: WordPieceTokenizer;
 } | null> {
+  const ort = loadOrt();
+  if (!ort) return null;
+
   const status = getEmbeddingModelStatus();
   if (!status.modelDownloaded) return null;
 
@@ -97,13 +112,13 @@ async function ensureSessionAndTokenizer(): Promise<{
 
   if (!sessionPromise) {
     const nativePath = stripFileScheme(modelFile.uri);
-    sessionPromise = InferenceSession.create(nativePath, {
+    sessionPromise = ort.InferenceSession.create(nativePath, {
       executionProviders: Platform.OS === 'ios' ? ['coreml', 'cpu'] : ['cpu'],
     });
   }
 
   const session = await sessionPromise;
-  return { session, tokenizer: tokenizerCache };
+  return { ort, session, tokenizer: tokenizerCache };
 }
 
 /**
@@ -119,16 +134,16 @@ export async function embedTextOnDevice(
   const ctx = await ensureSessionAndTokenizer();
   if (!ctx) return null;
 
-  const { session, tokenizer } = ctx;
+  const { ort, session, tokenizer } = ctx;
   const encoded = tokenizer.encode(cleaned, maxLength);
 
   const feeds: Record<string, Tensor> = {
-    input_ids: new Tensor('int64', encoded.inputIds, [1, encoded.length]),
-    attention_mask: new Tensor('int64', encoded.attentionMask, [1, encoded.length]),
+    input_ids: new ort.Tensor('int64', encoded.inputIds, [1, encoded.length]),
+    attention_mask: new ort.Tensor('int64', encoded.attentionMask, [1, encoded.length]),
   };
 
   if (session.inputNames.includes('token_type_ids')) {
-    feeds.token_type_ids = new Tensor('int64', encoded.tokenTypeIds, [1, encoded.length]);
+    feeds.token_type_ids = new ort.Tensor('int64', encoded.tokenTypeIds, [1, encoded.length]);
   }
 
   const outputs = await session.run(feeds);
