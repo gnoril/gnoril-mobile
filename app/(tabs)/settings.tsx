@@ -24,6 +24,7 @@ import {
   syncWithDesktop,
   unpairDesktop,
 } from '../../src/services/lanSyncClient';
+import { syncWithGnorilCloud } from '../../src/services/cloudSyncClient';
 import { useAppStore } from '../../src/stores/appStore';
 import { DESKTOP_PALETTES, type ThemeMode } from '../../src/theme/palettes';
 
@@ -61,6 +62,22 @@ export default function SettingsScreen() {
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [cloudToken, setCloudToken] = useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudStatusText, setCloudStatusText] = useState('');
+
+  const handleCloudSyncNow = async () => {
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    setCloudStatusText('Syncing with Gnoril Cloud…');
+    try {
+      const summary = await syncWithGnorilCloud();
+      setCloudStatusText(`Synced (${summary.uploadedBooks} uploaded).`);
+      refreshLibrary();
+    } catch (err: any) {
+      setCloudStatusText(err?.message || 'Cloud sync failed.');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
 
   const toggleSection = (key: string) => {
     setOpenSection((cur) => (cur === key ? null : key));
@@ -545,16 +562,44 @@ export default function SettingsScreen() {
                   )}
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity
-                  onPress={handleCloudSignOut}
-                  style={[
-                    styles.saveBtn,
-                    { backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border },
-                  ]}
-                >
-                  <Unlink size={14} color={palette.text} />
-                  <Text style={[styles.saveBtnText, { color: palette.text }]}>Sign out of Gnoril Cloud</Text>
-                </TouchableOpacity>
+                <>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TouchableOpacity
+                      onPress={handleCloudSyncNow}
+                      disabled={cloudBusy}
+                      style={[styles.saveBtn, { flex: 1, backgroundColor: palette.accent }]}
+                    >
+                      {cloudBusy ? (
+                        <ActivityIndicator size="small" color={palette.accentText} />
+                      ) : (
+                        <>
+                          <RefreshCw size={14} color={palette.accentText} />
+                          <Text style={[styles.saveBtnText, { color: palette.accentText }]}>Sync Now</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleCloudSignOut}
+                      disabled={cloudBusy}
+                      style={[
+                        styles.saveBtn,
+                        {
+                          paddingHorizontal: 14,
+                          backgroundColor: palette.surfaceAlt,
+                          borderWidth: 1,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <Unlink size={14} color={palette.text} />
+                    </TouchableOpacity>
+                  </View>
+                  {!!cloudStatusText && (
+                    <Text style={[styles.helper, { color: palette.textMuted, marginTop: 4 }]}>
+                      {cloudStatusText}
+                    </Text>
+                  )}
+                </>
               )}
             </>
           )}
