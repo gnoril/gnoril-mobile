@@ -140,66 +140,66 @@ export default function LibraryScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
-      {/* Top Header */}
-      <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <Image
-            source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
-            style={[styles.brandLogo, { tintColor: palette.text }]}
-            resizeMode="contain"
-          />
-        </View>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {paired && (
-            <TouchableOpacity
-              onPress={handleQuickSync}
-              disabled={syncing}
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: palette.border,
-                backgroundColor: palette.surface,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              accessibilityLabel="Sync with Desktop"
-            >
-              {syncing ? (
-                <ActivityIndicator size="small" color={palette.textMuted} />
-              ) : (
-                <RefreshCw size={15} color={palette.text} />
-              )}
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            onPress={handleImport}
-            disabled={importing}
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 999,
-              backgroundColor: palette.accent,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            accessibilityLabel="Import book"
-          >
-            {importing ? (
-              <ActivityIndicator size="small" color={palette.accentText} />
-            ) : (
-              <Plus size={18} color={palette.accentText} />
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
-
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* Top Header (scrolls with content) */}
+        <View style={[styles.header, { paddingHorizontal: 0, paddingTop: 2, paddingBottom: 6 }]}>
+          <View style={styles.brandRow}>
+            <Image
+              source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
+              style={[styles.brandLogo, { tintColor: palette.text }]}
+              resizeMode="contain"
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {paired && (
+              <TouchableOpacity
+                onPress={handleQuickSync}
+                disabled={syncing}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surface,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                accessibilityLabel="Sync with Desktop"
+              >
+                {syncing ? (
+                  <ActivityIndicator size="small" color={palette.textMuted} />
+                ) : (
+                  <RefreshCw size={15} color={palette.text} />
+                )}
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={handleImport}
+              disabled={importing}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 999,
+                backgroundColor: palette.accent,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              accessibilityLabel="Import book"
+            >
+              {importing ? (
+                <ActivityIndicator size="small" color={palette.accentText} />
+              ) : (
+                <Plus size={18} color={palette.accentText} />
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {books.length === 0 ? (
           <View style={styles.emptyCard}>
             <TouchableOpacity
