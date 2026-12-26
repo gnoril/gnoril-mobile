@@ -7,6 +7,7 @@ const KOTLIN_HOOK = `
     override fun onActionModeStarted(mode: android.view.ActionMode?) {
         super.onActionModeStarted(mode)
         mode?.menu?.clear()
+        mode?.finish()
     }
 `;
 
