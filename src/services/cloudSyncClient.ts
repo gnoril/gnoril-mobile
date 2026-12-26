@@ -72,7 +72,19 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
     }
   }
 
-  // 3. Push state (progress, highlights, bookmarks, collections, reading sessions, tombstones)
+  // 3. Push state (books metadata, progress, highlights, bookmarks, collections, reading sessions, tombstones)
+  const books = localBooks
+    .filter((b) => Boolean(b.content_hash))
+    .map((b) => ({
+      content_hash: b.content_hash,
+      title: b.title || 'Untitled',
+      author: b.author || '',
+      file_type: b.file_type || 'epub',
+      file_size: (b as { file_size?: number }).file_size ?? 0,
+      progress_percent: b.progress_percent ?? 0,
+      last_opened_at: b.last_opened_at || new Date().toISOString(),
+    }));
+
   const progress = localBooks
     .filter((b) => Boolean(b.content_hash))
     .map((b) => ({
@@ -128,6 +140,7 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
     method: 'POST',
     headers,
     body: JSON.stringify({
+      books,
       progress,
       annotations,
       bookmarks,
