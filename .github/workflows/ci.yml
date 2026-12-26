@@ -18,15 +18,19 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+          cache: npm
 
-      - name: Install, Typecheck, Lint & Test (when package.json exists)
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Verify Android Metro bundle
         run: |
-          if [ -f package.json ]; then
-            npm ci
-            npm run typecheck --if-present
-            npm run lint --if-present
-            npm test --if-present
-          else
-            echo "No package.json yet — skipping app checks."
-          fi
+          npx expo export --platform android --output-dir /tmp/ci-android-bundle
+          rm -rf /tmp/ci-android-bundle
