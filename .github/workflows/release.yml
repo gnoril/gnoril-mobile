@@ -140,6 +140,8 @@ jobs:
   build-ios:
     name: Build iOS IPA (unsigned)
     runs-on: macos-latest
+    # Temporary while upstream download.onnxruntime.ai SSL cert mismatch is tracked in microsoft/onnxruntime#34408
+    continue-on-error: true
 
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -219,7 +221,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-android, build-ios]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-android.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
@@ -238,6 +240,7 @@ jobs:
           path: dist
 
       - name: Download iOS build artifact
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: gnoril-mobile-v${{ needs.build-ios.outputs.version }}-ios
