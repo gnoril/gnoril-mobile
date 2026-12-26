@@ -23,7 +23,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -32,12 +31,12 @@ import {
   deleteCollection,
   toggleBookInCollection,
 } from '../../src/db/database';
-import { importSampleBook, pickAndImportBook } from '../../src/services/bookImporter';
+import { pickAndImportBook } from '../../src/services/bookImporter';
 import { getLanSyncPairing, syncWithDesktop } from '../../src/services/lanSyncClient';
 import { useAppStore } from '../../src/stores/appStore';
 import type { Book } from '../../src/types';
 
-const GNORIL_LOGO = require('../../assets/images/icon.png');
+const GNORIL_LOGO = require('../../assets/images/gnoril.png');
 
 function formatTimeLeft(book: Book): string {
   if (!book.total_words) return '';
@@ -108,12 +107,6 @@ export default function LibraryScreen() {
     }
   };
 
-  const handleLoadSample = () => {
-    const book = importSampleBook();
-    refreshLibrary();
-    router.push({ pathname: '/reader/[id]', params: { id: book.id } });
-  };
-
   const handleCreateCollection = () => {
     const name = newColName.trim();
     if (!name) return;
@@ -149,7 +142,6 @@ export default function LibraryScreen() {
             style={[styles.brandLogo, { tintColor: palette.text }]}
             resizeMode="contain"
           />
-          <Text style={[styles.brand, { color: palette.text }]}>gnoril</Text>
           {stats.currentStreak > 0 && (
             <View style={[styles.streakPill, { backgroundColor: palette.surfaceAlt, borderColor: palette.border }]}>
               <Flame size={12} color="#f59e0b" />
@@ -185,15 +177,20 @@ export default function LibraryScreen() {
           <TouchableOpacity
             onPress={handleImport}
             disabled={importing}
-            style={[styles.importBtn, { backgroundColor: palette.accent }]}
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 999,
+              backgroundColor: palette.accent,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            accessibilityLabel="Import book"
           >
             {importing ? (
               <ActivityIndicator size="small" color={palette.accentText} />
             ) : (
-              <>
-                <Plus size={15} color={palette.accentText} />
-                <Text style={[styles.importText, { color: palette.accentText }]}>Import</Text>
-              </>
+              <Plus size={18} color={palette.accentText} />
             )}
           </TouchableOpacity>
         </View>
@@ -204,28 +201,16 @@ export default function LibraryScreen() {
         showsVerticalScrollIndicator={false}
       >
         {books.length === 0 ? (
-          <View style={[styles.emptyCard, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-            <BookOpen size={36} color={palette.textMuted} />
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>Your local library is empty</Text>
-            <Text style={[styles.emptySub, { color: palette.textMuted }]}>
-              Import an EPUB or PDF from your device — everything stays stored locally on your phone.
-            </Text>
-            <View style={styles.emptyActions}>
-              <TouchableOpacity
-                onPress={handleImport}
-                style={[styles.primaryBtn, { backgroundColor: palette.accent }]}
-              >
-                <Plus size={16} color={palette.accentText} />
-                <Text style={[styles.primaryBtnText, { color: palette.accentText }]}>Import EPUB / PDF</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleLoadSample}
-                style={[styles.secondaryBtn, { borderColor: palette.border, backgroundColor: palette.surfaceAlt }]}
-              >
-                <Sparkles size={15} color={palette.text} />
-                <Text style={[styles.secondaryBtnText, { color: palette.text }]}>Try Sample Book</Text>
-              </TouchableOpacity>
-            </View>
+          <View style={styles.emptyCard}>
+            <BookOpen size={30} color={palette.textMuted} />
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>No books yet</Text>
+            <TouchableOpacity
+              onPress={handleImport}
+              style={[styles.primaryBtn, { backgroundColor: palette.accent, paddingHorizontal: 22 }]}
+            >
+              <Plus size={16} color={palette.accentText} />
+              <Text style={[styles.primaryBtnText, { color: palette.accentText }]}>Import EPUB / PDF</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <>
@@ -544,7 +529,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  brandLogo: { width: 32, height: 32 },
+  brandLogo: { width: 32, height: 32, marginHorizontal: 4, marginVertical: 2 },
   brand: { fontSize: 22, fontWeight: '800', letterSpacing: -0.5 },
   streakPill: {
     flexDirection: 'row',
