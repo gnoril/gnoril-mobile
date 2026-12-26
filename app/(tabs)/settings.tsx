@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -11,7 +13,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, Cpu, Palette, RefreshCw, Type, Unlink, Wifi } from 'lucide-react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Check, Cpu, Palette, QrCode, RefreshCw, Type, Unlink, Wifi, X } from 'lucide-react-native';
 import { type StoredLanSyncConfig } from '../../src/db/database';
 import {
   getLanSyncPairing,
@@ -53,6 +56,49 @@ export default function SettingsScreen() {
   const [lanCodeInput, setLanCodeInput] = useState('');
   const [lanBusy, setLanBusy] = useState(false);
   const [lanStatusText, setLanStatusText] = useState('');
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrLocked, setQrLocked] = useState(false);
+  const [cameraPerm, requestCameraPerm] = useCameraPermissions();
+
+  const handleOpenQrScanner = async () => {
+    if (Platform.OS === 'web') {
+      Alert.alert('Not supported on web', 'Enter the Desktop address and 6-digit code manually.');
+      return;
+    }
+    if (!cameraPerm?.granted) {
+      const res = await requestCameraPerm();
+      if (!res.granted) {
+        Alert.alert('Camera permission needed', 'Allow camera access to scan Desktop’s QR code.');
+        return;
+      }
+    }
+    setQrLocked(false);
+    setQrOpen(true);
+  };
+
+  const handleQrScanned = async (data: string) => {
+    if (qrLocked) return;
+    setQrLocked(true);
+    setQrOpen(false);
+    try {
+      const parsed = JSON.parse(data) as { url?: string; code?: string };
+      if (!parsed.url || !parsed.code) {
+        throw new Error('QR code is missing Desktop URL or pairing code.');
+      }
+      setLanUrlInput(parsed.url);
+      setLanCodeInput(String(parsed.code));
+      setLanBusy(true);
+      setLanStatusText('Pairing with Desktop…');
+      const paired = await pairWithDesktop(parsed.url, String(parsed.code));
+      setLanPairing(paired);
+      setLanCodeInput('');
+      setLanStatusText(`Paired with ${paired.serverName}. Tap Sync Now to transfer your library.`);
+    } catch (err: any) {
+      setLanStatusText(err?.message || 'Invalid pairing QR code.');
+    } finally {
+      setLanBusy(false);
+    }
+  };
 
   useEffect(() => {
     void getLanSyncPairing().then((p) => {
@@ -487,22 +533,76 @@ export default function SettingsScreen() {
                 />
               </View>
 
-              <TouchableOpacity
-                onPress={handlePairDesktop}
-                disabled={lanBusy}
-                style={[styles.saveBtn, { backgroundColor: palette.accent }]}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  onPress={handlePairDesktop}
+                  disabled={lanBusy}
+                  style={[styles.saveBtn, { flex: 1, backgroundColor: palette.accent }]}
+                >
+                  {lanBusy ? (
+                    <ActivityIndicator size="small" color={palette.accentText} />
+                  ) : (
+                    <>
+                      <Wifi size={15} color={palette.accentText} />
+                      <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
+                        Pair with Desktop
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleOpenQrScanner}
+                  disabled={lanBusy}
+                  style={[
+                    styles.saveBtn,
+                    {
+                      paddingHorizontal: 14,
+                      backgroundColor: palette.surfaceAlt,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                  accessibilityLabel="Scan QR code"
+                >
+                  <QrCode size={16} color={palette.text} />
+                  <Text style={[styles.saveBtnText, { color: palette.text }]}>Scan QR</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Modal
+                visible={qrOpen}
+                animationType="slide"
+                onRequestClose={() => setQrOpen(false)}
               >
-                {lanBusy ? (
-                  <ActivityIndicator size="small" color={palette.accentText} />
-                ) : (
-                  <>
-                    <Wifi size={15} color={palette.accentText} />
-                    <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
-                      Pair with Desktop
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
+                <View style={{ flex: 1, backgroundColor: '#000' }}>
+                  <CameraView
+                    style={{ flex: 1 }}
+                    facing="back"
+                    barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                    onBarcodeScanned={({ data }) => {
+                      void handleQrScanned(data);
+                    }}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setQrOpen(false)}
+                    style={{
+                      position: 'absolute',
+                      top: 52,
+                      right: 20,
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      backgroundColor: 'rgba(0,0,0,0.65)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    accessibilityLabel="Close scanner"
+                  >
+                    <X size={20} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+              </Modal>
             </>
           ) : (
             <>
