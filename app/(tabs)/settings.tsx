@@ -14,7 +14,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Check, Cpu, Palette, QrCode, RefreshCw, Type, Unlink, Wifi, X } from 'lucide-react-native';
+import * as SecureStore from 'expo-secure-store';
+import * as WebBrowser from 'expo-web-browser';
+import { Check, ChevronDown, ChevronRight, Cloud, Cpu, Palette, QrCode, RefreshCw, Type, Unlink, Wifi, X } from 'lucide-react-native';
 import { type StoredLanSyncConfig } from '../../src/db/database';
 import {
   getLanSyncPairing,
@@ -56,6 +58,52 @@ export default function SettingsScreen() {
   const [lanCodeInput, setLanCodeInput] = useState('');
   const [lanBusy, setLanBusy] = useState(false);
   const [lanStatusText, setLanStatusText] = useState('');
+  const [openSection, setOpenSection] = useState<string | null>(null);
+  const [cloudToken, setCloudToken] = useState<string | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+
+  const toggleSection = (key: string) => {
+    setOpenSection((cur) => (cur === key ? null : key));
+  };
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    void SecureStore.getItemAsync('gnoril_cloud_session_token')
+      .then((t) => setCloudToken(t))
+      .catch(() => {});
+  }, []);
+
+  const handleCloudSignIn = async () => {
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    try {
+      const result = await WebBrowser.openAuthSessionAsync(
+        'https://app.gnoril.com/login?client=mobile',
+        'gnoril://auth/callback'
+      );
+      if (result.type === 'success' && result.url) {
+        const match = result.url.match(/[?&]token=([^&]+)/);
+        const token = match ? decodeURIComponent(match[1]) : '';
+        if (token) {
+          if (Platform.OS !== 'web') {
+            await SecureStore.setItemAsync('gnoril_cloud_session_token', token);
+          }
+          setCloudToken(token);
+        }
+      }
+    } catch (err: any) {
+      Alert.alert('Cloud sign-in failed', err?.message || 'Could not open Gnoril Cloud sign-in.');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudSignOut = async () => {
+    if (Platform.OS !== 'web') {
+      await SecureStore.deleteItemAsync('gnoril_cloud_session_token').catch(() => {});
+    }
+    setCloudToken(null);
+  };
   const [qrOpen, setQrOpen] = useState(false);
   const [qrLocked, setQrLocked] = useState(false);
   const [cameraPerm, requestCameraPerm] = useCameraPermissions();
@@ -190,98 +238,94 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Theme */}
         <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-          <View style={styles.sectionHeader}>
-            <Palette size={15} color={palette.textMuted} />
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>Appearance</Text>
-          </View>
-          <View style={styles.rowGap}>
-            {(['light', 'dark', 'sepia'] as ThemeMode[]).map((t) => {
-              const active = theme === t;
-              return (
-                <TouchableOpacity
-                  key={t}
-                  onPress={() => setTheme(t)}
-                  style={[
-                    styles.chip,
-                    {
-                      flex: 1,
-                      backgroundColor: active ? palette.accent : palette.surfaceAlt,
+          <TouchableOpacity
+            onPress={() => toggleSection('appearance')}
+            style={[styles.sectionHeader, { justifyContent: 'space-between' }]}
+            activeOpacity={0.7}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Palette size={15} color={palette.textMuted} />
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Appearance</Text>
+            </View>
+            {openSection === 'appearance' ? (
+              <ChevronDown size={16} color={palette.textMuted} />
+            ) : (
+              <ChevronRight size={16} color={palette.textMuted} />
+            )}
+          </TouchableOpacity>
+          {openSection === 'appearance' && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+              {DESKTOP_PALETTES.map((p) => {
+                const active = paletteId === p.id;
+                return (
+                  <TouchableOpacity
+                    key={p.id}
+                    onPress={() => setPalette(p.id)}
+                    style={{
+                      width: '48%',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: active ? 1.5 : 1,
                       borderColor: active ? palette.accent : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: active ? palette.accentText : palette.text,
-                      fontWeight: '600',
-                      fontSize: 13,
-                      textTransform: 'capitalize',
+                      backgroundColor: active ? palette.accentSoft : palette.surfaceAlt,
                     }}
                   >
-                    {t}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            {DESKTOP_PALETTES.map((p) => {
-              const active = paletteId === p.id;
-              return (
-                <TouchableOpacity
-                  key={p.id}
-                  onPress={() => setPalette(p.id)}
-                  style={{
-                    width: '48%',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
-                    borderRadius: 10,
-                    borderWidth: active ? 1.5 : 1,
-                    borderColor: active ? palette.accent : palette.border,
-                    backgroundColor: active ? palette.accentSoft : palette.surfaceAlt,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', gap: 2 }}>
-                    {p.swatches.slice(0, 3).map((hex, i) => (
-                      <View
-                        key={i}
-                        style={{
-                          width: 9,
-                          height: 9,
-                          borderRadius: 4.5,
-                          backgroundColor: hex,
-                          borderWidth: 0.5,
-                          borderColor: 'rgba(128,128,128,0.35)',
-                        }}
-                      />
-                    ))}
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flex: 1,
-                      fontSize: 12,
-                      fontWeight: active ? '700' : '500',
-                      color: palette.text,
-                    }}
-                  >
-                    {p.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <View style={{ flexDirection: 'row', gap: 2 }}>
+                      {p.swatches.slice(0, 3).map((hex, i) => (
+                        <View
+                          key={i}
+                          style={{
+                            width: 9,
+                            height: 9,
+                            borderRadius: 4.5,
+                            backgroundColor: hex,
+                            borderWidth: 0.5,
+                            borderColor: 'rgba(128,128,128,0.35)',
+                          }}
+                        />
+                      ))}
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        flex: 1,
+                        fontSize: 12,
+                        fontWeight: active ? '700' : '500',
+                        color: palette.text,
+                      }}
+                    >
+                      {p.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
         </View>
 
         {/* Reader Typography */}
         <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-          <View style={styles.sectionHeader}>
-            <Type size={15} color={palette.textMuted} />
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>Reader Typography</Text>
-          </View>
+          <TouchableOpacity
+            onPress={() => toggleSection('typography')}
+            style={[styles.sectionHeader, { justifyContent: 'space-between' }]}
+            activeOpacity={0.7}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Type size={15} color={palette.textMuted} />
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Reader Typography</Text>
+            </View>
+            {openSection === 'typography' ? (
+              <ChevronDown size={16} color={palette.textMuted} />
+            ) : (
+              <ChevronRight size={16} color={palette.textMuted} />
+            )}
+          </TouchableOpacity>
+          {openSection === 'typography' && (
+            <>
 
           <View style={styles.rowGap}>
             {(['serif', 'sans', 'mono'] as const).map((f) => {
@@ -345,14 +389,29 @@ export default function SettingsScreen() {
               onValueChange={(v) => updateReaderSettings({ removeIndent: v })}
             />
           </View>
+            </>
+          )}
         </View>
 
         {/* AI Provider (BYOM) */}
         <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-          <View style={styles.sectionHeader}>
-            <Cpu size={15} color={palette.textMuted} />
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>AI Companion (BYOM)</Text>
-          </View>
+          <TouchableOpacity
+            onPress={() => toggleSection('ai')}
+            style={[styles.sectionHeader, { justifyContent: 'space-between' }]}
+            activeOpacity={0.7}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Cpu size={15} color={palette.textMuted} />
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>AI Companion (BYOM)</Text>
+            </View>
+            {openSection === 'ai' ? (
+              <ChevronDown size={16} color={palette.textMuted} />
+            ) : (
+              <ChevronRight size={16} color={palette.textMuted} />
+            )}
+          </TouchableOpacity>
+          {openSection === 'ai' && (
+            <>
           <Text style={[styles.helper, { color: palette.textMuted }]}>
             Connect any OpenAI-compatible provider. Your API key is stored locally in device secure storage.
           </Text>
@@ -437,14 +496,94 @@ export default function SettingsScreen() {
               <Text style={[styles.saveBtnText, { color: palette.accentText }]}>Save AI Settings</Text>
             )}
           </TouchableOpacity>
+            </>
+          )}
+        </View>
+
+        {/* Gnoril Cloud Sync (disabled / signed out by default) */}
+        <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <TouchableOpacity
+            onPress={() => toggleSection('cloud')}
+            style={[styles.sectionHeader, { justifyContent: 'space-between' }]}
+            activeOpacity={0.7}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Cloud size={15} color={palette.textMuted} />
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Gnoril Cloud Sync</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                {cloudToken ? 'Connected' : 'Off'}
+              </Text>
+              {openSection === 'cloud' ? (
+                <ChevronDown size={16} color={palette.textMuted} />
+              ) : (
+                <ChevronRight size={16} color={palette.textMuted} />
+              )}
+            </View>
+          </TouchableOpacity>
+          {openSection === 'cloud' && (
+            <>
+              <Text style={[styles.helper, { color: palette.textMuted }]}>
+                Optional encrypted cloud sync across Desktop and Mobile via Gnoril Cloud (Free tier: 10 books). Disabled by default.
+              </Text>
+              {!cloudToken ? (
+                <TouchableOpacity
+                  onPress={handleCloudSignIn}
+                  disabled={cloudBusy}
+                  style={[styles.saveBtn, { backgroundColor: palette.accent }]}
+                >
+                  {cloudBusy ? (
+                    <ActivityIndicator size="small" color={palette.accentText} />
+                  ) : (
+                    <>
+                      <Cloud size={15} color={palette.accentText} />
+                      <Text style={[styles.saveBtnText, { color: palette.accentText }]}>
+                        Sign in with Gnoril Cloud
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={handleCloudSignOut}
+                  style={[
+                    styles.saveBtn,
+                    { backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border },
+                  ]}
+                >
+                  <Unlink size={14} color={palette.text} />
+                  <Text style={[styles.saveBtnText, { color: palette.text }]}>Sign out of Gnoril Cloud</Text>
+                </TouchableOpacity>
+              )}
+            </>
+          )}
         </View>
 
         {/* Local Wi-Fi Sync */}
         <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-          <View style={styles.sectionHeader}>
-            <Wifi size={15} color={palette.textMuted} />
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>Local Wi-Fi Sync</Text>
-          </View>
+          <TouchableOpacity
+            onPress={() => toggleSection('lan')}
+            style={[styles.sectionHeader, { justifyContent: 'space-between' }]}
+            activeOpacity={0.7}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Wifi size={15} color={palette.textMuted} />
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Local Wi-Fi Sync</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                {lanPairing ? 'Paired' : 'Off'}
+              </Text>
+              {openSection === 'lan' ? (
+                <ChevronDown size={16} color={palette.textMuted} />
+              ) : (
+                <ChevronRight size={16} color={palette.textMuted} />
+              )}
+            </View>
+          </TouchableOpacity>
+          {openSection === 'lan' && (
+            <>
           <Text style={[styles.helper, { color: palette.textMuted }]}>
             Sync books, reading progress, highlights, bookmarks, collections, and streaks directly with Gnoril Desktop on the same Wi-Fi—100% local, no cloud.
           </Text>
@@ -627,6 +766,8 @@ export default function SettingsScreen() {
                   <Unlink size={15} color={palette.danger} />
                 </TouchableOpacity>
               </View>
+            </>
+          )}
             </>
           )}
         </View>
