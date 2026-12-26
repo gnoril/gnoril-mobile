@@ -34,6 +34,7 @@ import {
   FileText,
   Globe,
   List,
+  MessageCircle,
   MessageSquarePlus,
   Minus,
   Plus,
@@ -897,45 +898,47 @@ export default function ReaderScreen() {
                   setNoteText('');
                   setNoteModalOpen(true);
                 }}
+                accessibilityLabel="Add note"
                 style={[
                   styles.selChip,
-                  { backgroundColor: palette.surfaceAlt, borderColor: palette.border },
+                  { backgroundColor: palette.surfaceAlt, borderColor: palette.border, paddingHorizontal: 10 },
                 ]}
               >
-                <MessageSquarePlus size={14} color={palette.text} />
-                <Text style={[styles.selChipText, { color: palette.text }]}>Note</Text>
+                <MessageSquarePlus size={16} color={palette.text} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.selectionActionRow}>
               <TouchableOpacity
                 onPress={() => runLookup('dictionary')}
+                accessibilityLabel="Dictionary"
                 style={[
                   styles.selActionBtn,
                   { backgroundColor: palette.surfaceAlt, borderColor: palette.border },
                 ]}
               >
-                <BookA size={14} color={palette.text} />
-                <Text style={[styles.selActionText, { color: palette.text }]}>Dictionary</Text>
+                <BookA size={16} color={palette.text} />
               </TouchableOpacity>
 
               <TouchableOpacity
                 onPress={() => runLookup('wikipedia')}
+                accessibilityLabel="Wikipedia"
                 style={[
                   styles.selActionBtn,
                   { backgroundColor: palette.surfaceAlt, borderColor: palette.border },
                 ]}
               >
-                <Globe size={14} color={palette.text} />
-                <Text style={[styles.selActionText, { color: palette.text }]}>Wikipedia</Text>
+                <Text style={{ color: palette.text, fontSize: 15, fontWeight: '700', fontFamily: 'serif', lineHeight: 17 }}>
+                  W
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 onPress={handleAskAboutSelection}
+                accessibilityLabel="Ask AI"
                 style={[styles.selActionBtn, { backgroundColor: palette.accent, borderColor: palette.accent }]}
               >
-                <Sparkles size={14} color={palette.accentText} />
-                <Text style={[styles.selActionText, { color: palette.accentText }]}>Ask AI</Text>
+                <MessageCircle size={16} color={palette.accentText} />
               </TouchableOpacity>
             </View>
           </View>
