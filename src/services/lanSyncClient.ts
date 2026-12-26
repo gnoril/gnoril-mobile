@@ -10,7 +10,9 @@ import {
   listBooks,
   listCollections,
   listReadingSessions,
+  listTombstones,
   loadLanSyncConfig,
+  saveChunkEmbeddings,
   saveLanSyncConfig,
   updateBookContentHash,
   type StoredLanSyncConfig,
@@ -154,27 +156,32 @@ async function downloadBookFromDesktop(
   token: string,
   remote: RemoteManifestBook
 ): Promise<Book> {
-  const res = await fetch(`${serverUrl}/sync/books/${remote.content_hash}/file`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to download “${remote.title}” (${res.status}).`);
-  }
-  const buf = await res.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  const base64 = bytesToBase64(bytes);
-
   const bookId = createId();
   const ext = remote.file_type === 'pdf' ? 'pdf' : 'epub';
   let fileUri = '';
   let coverUri = '';
+  let base64 = '';
 
   if (Platform.OS !== 'web') {
     const booksDir = ensureLocalDir('books');
     const destFile = new File(booksDir, `${bookId}.${ext}`);
-    destFile.write(base64, { encoding: 'base64' });
+    await File.downloadFileAsync(`${serverUrl}/sync/books/${remote.content_hash}/file`, destFile, {
+      idempotent: true,
+      headers: { Authorization: `Bearer ${token}` },
+    });
     fileUri = destFile.uri;
+    if (remote.file_type === 'epub') {
+      base64 = await destFile.base64();
+    }
   } else {
+    const res = await fetch(`${serverUrl}/sync/books/${remote.content_hash}/file`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to download “${remote.title}” (${res.status}).`);
+    }
+    const buf = await res.arrayBuffer();
+    base64 = bytesToBase64(new Uint8Array(buf));
     fileUri = `web-epub://${bookId}`;
   }
 
@@ -216,7 +223,35 @@ async function downloadBookFromDesktop(
       parsed.chunks
     );
     updateBookContentHash(saved.id, remote.content_hash);
-    void indexPendingLibraryVectors(saved.id).catch(() => {});
+    // Prefer pulling Desktop's pre-computed jina-embeddings-v2-small-en vectors instead of re-embedding on phone
+    void (async () => {
+      try {
+        const embRes = await fetch(`${serverUrl}/sync/books/${remote.content_hash}/embeddings`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (embRes.ok) {
+          const embData = await embRes.json();
+          const list = Array.isArray(embData?.embeddings) ? embData.embeddings : [];
+          if (list.length > 0) {
+            const entries: { book_id: string; chunk_id: number; embedding: Float32Array }[] = [];
+            for (const item of list) {
+              const raw = base64ToBytes(String(item.b64 || ''));
+              if (raw.byteLength >= 4 && raw.byteLength % 4 === 0) {
+                const f32 = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+                entries.push({ book_id: saved.id, chunk_id: Number(item.chunk_id), embedding: f32 });
+              }
+            }
+            if (entries.length > 0) {
+              saveChunkEmbeddings(entries);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Fall through to local indexing if Desktop embeddings unavailable
+      }
+      await indexPendingLibraryVectors(saved.id).catch(() => {});
+    })();
     return { ...saved, content_hash: remote.content_hash };
   }
 
@@ -412,6 +447,7 @@ export async function syncWithDesktop(
       bookmarks: bookmarksPayload,
       collections: collectionsPayload,
       reading_sessions: sessionsPayload,
+      tombstones: listTombstones(),
     }),
   });
 
