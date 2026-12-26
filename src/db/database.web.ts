@@ -154,6 +154,15 @@ export function touchBookOpened(bookId: string): void {
   }
 }
 
+export function updateBookContentHash(bookId: string, contentHash: string): void {
+  const s = loadState();
+  const b = s.books.find((x) => x.id === bookId);
+  if (b) {
+    b.content_hash = contentHash;
+    saveState(s);
+  }
+}
+
 export function deleteBook(bookId: string): void {
   const s = loadState();
   s.books = s.books.filter((b) => b.id !== bookId);
@@ -544,5 +553,144 @@ export function loadStoredSettings(): Omit<AppSettings, 'llm'> & { llm: Omit<App
 export function saveStoredSettings(settings: Omit<AppSettings, 'llm'> & { llm: Omit<AppSettings['llm'], 'apiKey'> }): void {
   const s = loadState();
   s.settings = settings;
+  saveState(s);
+}
+
+export interface StoredLanSyncConfig {
+  serverUrl: string;
+  serverName: string;
+  deviceId: string;
+  lastSyncAt: string | null;
+}
+
+const LAN_SYNC_KEY = 'gnoril_mobile_lan_sync_v1';
+
+export function loadLanSyncConfig(): StoredLanSyncConfig | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(LAN_SYNC_KEY);
+      if (raw) return JSON.parse(raw);
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function saveLanSyncConfig(config: StoredLanSyncConfig | null): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (!config) window.localStorage.removeItem(LAN_SYNC_KEY);
+      else window.localStorage.setItem(LAN_SYNC_KEY, JSON.stringify(config));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function listReadingSessions() {
+  return loadState().reading_sessions;
+}
+
+export function applySyncedState(
+  merged: {
+    progress?: { book_hash: string; progress_percent: number; last_opened_at: string }[];
+    annotations?: {
+      id: string;
+      book_hash: string;
+      chapter_title: string;
+      text: string;
+      note: string;
+      color: string;
+      created_at: string;
+    }[];
+    bookmarks?: {
+      id: string;
+      book_hash: string;
+      label: string;
+      chapter_title: string;
+      progress_percent: number;
+      created_at: string;
+    }[];
+    collections?: {
+      id: string;
+      name: string;
+      book_hashes: string[];
+      created_at: string;
+    }[];
+    reading_sessions?: {
+      id: string;
+      book_hash: string;
+      duration_seconds: number;
+      day: string;
+      created_at: string;
+    }[];
+  },
+  bookByHash: Map<string, Book>
+): void {
+  const s = loadState();
+  for (const p of merged.progress || []) {
+    const book = bookByHash.get(p.book_hash);
+    if (!book) continue;
+    const target = s.books.find((b) => b.id === book.id);
+    if (target && p.last_opened_at > target.last_opened_at && (p.progress_percent > 0 || target.progress_percent === 0)) {
+      target.progress_percent = p.progress_percent;
+      target.last_opened_at = p.last_opened_at;
+    }
+  }
+  for (const a of merged.annotations || []) {
+    const book = bookByHash.get(a.book_hash);
+    if (!book || !a.text?.trim()) continue;
+    if (s.annotations.some((x) => x.id === a.id || (x.book_id === book.id && x.text === a.text))) continue;
+    s.annotations.unshift({
+      id: a.id || createId(),
+      book_id: book.id,
+      chapter_index: 0,
+      chapter_title: a.chapter_title || '',
+      text: a.text,
+      note: a.note || '',
+      color: a.color || 'rgba(255, 220, 120, 0.55)',
+      created_at: a.created_at || nowIso(),
+    });
+  }
+  for (const bm of merged.bookmarks || []) {
+    const book = bookByHash.get(bm.book_hash);
+    if (!book || s.bookmarks.some((x) => x.id === bm.id)) continue;
+    s.bookmarks.unshift({
+      id: bm.id || createId(),
+      book_id: book.id,
+      chapter_index: 0,
+      scroll_ratio: 0,
+      label: bm.label || '',
+      chapter_title: bm.chapter_title || '',
+      progress_percent: Number(bm.progress_percent || 0),
+      created_at: bm.created_at || nowIso(),
+    });
+  }
+  for (const col of merged.collections || []) {
+    if (!col.name?.trim()) continue;
+    let existing = s.collections.find(
+      (c) => c.id === col.id || c.name.toLowerCase() === col.name.trim().toLowerCase()
+    );
+    if (!existing) {
+      existing = { id: col.id || createId(), name: col.name.trim(), book_ids: [], created_at: col.created_at || nowIso() };
+      s.collections.push(existing);
+    }
+    for (const bh of col.book_hashes || []) {
+      const book = bookByHash.get(bh);
+      if (book && !existing.book_ids.includes(book.id)) existing.book_ids.push(book.id);
+    }
+  }
+  for (const sess of merged.reading_sessions || []) {
+    const book = bookByHash.get(sess.book_hash);
+    if (!book || !sess.day || s.reading_sessions.some((x) => x.id === sess.id)) continue;
+    s.reading_sessions.push({
+      id: sess.id || createId(),
+      book_id: book.id,
+      duration_seconds: Math.max(0, Math.round(Number(sess.duration_seconds || 0))),
+      day: sess.day,
+      created_at: sess.created_at || nowIso(),
+    });
+  }
   saveState(s);
 }
