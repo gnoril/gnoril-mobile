@@ -60,7 +60,9 @@ jobs:
           npm test
 
       - name: Expo Prebuild (Android)
-        run: npx expo prebuild --platform android --clean --non-interactive
+        run: |
+          npx expo prebuild --platform android --clean --non-interactive
+          node scripts/configure-android-abi-splits.mjs
 
       - name: Configure release keystore (optional)
         env:
@@ -99,15 +101,34 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon --stacktrace
 
-      - name: Package versioned APK and checksum
+      - name: Package versioned APKs and checksums
         run: |
           mkdir -p dist
           VERSION="${{ steps.version.outputs.version }}"
-          APK_NAME="gnoril-mobile-v${VERSION}-android.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/${APK_NAME}"
-          (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          APK_DIR="android/app/build/outputs/apk/release"
+          FOUND=0
+          for ABI in arm64-v8a armeabi-v7a; do
+            SRC="${APK_DIR}/app-${ABI}-release.apk"
+            if [ -f "$SRC" ]; then
+              OUT_NAME="gnoril-mobile-v${VERSION}-android-${ABI}.apk"
+              cp "$SRC" "dist/${OUT_NAME}"
+              (cd dist && sha256sum "${OUT_NAME}" > "${OUT_NAME}.sha256")
+              FOUND=1
+            fi
+          done
+          if [ "$FOUND" -eq 0 ] && [ -f "${APK_DIR}/app-release.apk" ]; then
+            OUT_NAME="gnoril-mobile-v${VERSION}-android.apk"
+            cp "${APK_DIR}/app-release.apk" "dist/${OUT_NAME}"
+            (cd dist && sha256sum "${OUT_NAME}" > "${OUT_NAME}.sha256")
+            FOUND=1
+          fi
+          if [ "$FOUND" -eq 0 ]; then
+            echo "No release APK found in ${APK_DIR}"
+            ls -la "${APK_DIR}" || true
+            exit 1
+          fi
           ls -lh dist/
 
       - name: Upload Android build artifact
