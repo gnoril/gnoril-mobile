@@ -313,56 +313,6 @@ export default function SettingsScreen() {
               );
             })}
           </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            {DESKTOP_PALETTES.map((p) => {
-              const active = paletteId === p.id;
-              return (
-                <TouchableOpacity
-                  key={p.id}
-                  onPress={() => setPalette(p.id)}
-                  style={{
-                    width: '48%',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
-                    borderRadius: 10,
-                    borderWidth: active ? 1.5 : 1,
-                    borderColor: active ? palette.accent : palette.border,
-                    backgroundColor: active ? palette.accentSoft : palette.surfaceAlt,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', gap: 2 }}>
-                    {p.swatches.slice(0, 3).map((hex, i) => (
-                      <View
-                        key={i}
-                        style={{
-                          width: 9,
-                          height: 9,
-                          borderRadius: 4.5,
-                          backgroundColor: hex,
-                          borderWidth: 0.5,
-                          borderColor: 'rgba(128,128,128,0.35)',
-                        }}
-                      />
-                    ))}
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flex: 1,
-                      fontSize: 12,
-                      fontWeight: active ? '700' : '500',
-                      color: palette.text,
-                    }}
-                  >
-                    {p.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
 
           <View style={styles.settingRow}>
             <Text style={[styles.settingLabel, { color: palette.text }]}>
