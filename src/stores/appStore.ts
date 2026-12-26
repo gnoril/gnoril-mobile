@@ -106,7 +106,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         void (async () => {
           try {
             const cfg = loadLanSyncConfig();
-            if (cfg.serverUrl && cfg.pairedAt) {
+            if (cfg && cfg.serverUrl) {
               await syncWithDesktop();
               get().refreshLibrary();
             }
