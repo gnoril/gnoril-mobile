@@ -3,6 +3,7 @@ import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import {
   createId,
+  getDb,
   insertBookWithChunks,
   listAnnotations,
   listBookmarks,
@@ -170,10 +171,36 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
           progress_percent: number;
           last_opened_at: string;
         }[];
+        annotations?: {
+          id: string;
+          book_hash: string;
+          chapter_title: string;
+          text: string;
+          note: string;
+          color: string;
+          created_at: string;
+        }[];
+        bookmarks?: {
+          id: string;
+          book_hash: string;
+          label: string;
+          chapter_title: string;
+          progress_percent: number;
+          created_at: string;
+        }[];
+        reading_sessions?: {
+          id: string;
+          book_hash: string;
+          duration_seconds: number;
+          day: string;
+          created_at: string;
+        }[];
         tombstones?: { entity_type: string; entity_id: string }[];
       };
 
       const localHashes = new Set(localBooks.map((b) => b.content_hash).filter(Boolean));
+      const localIdByHash = new Map<string, string>();
+      for (const [id, h] of hashByLocalId.entries()) localIdByHash.set(h, id);
       const baseDir = LegacyFileSystem.documentDirectory || '';
       const booksDir = `${baseDir}books/`;
 
@@ -191,9 +218,10 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
         await LegacyFileSystem.makeDirectoryAsync(booksDir, { intermediates: true }).catch(() => {});
         const dlResult = await LegacyFileSystem.downloadAsync(download_url, destUri);
         if (dlResult.status >= 200 && dlResult.status < 300) {
+          const newId = createId();
           insertBookWithChunks(
             {
-              id: createId(),
+              id: newId,
               title: rb.title || 'Untitled',
               author: rb.author || '',
               file_uri: destUri,
@@ -210,8 +238,38 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
             },
             []
           );
+          localIdByHash.set(rb.content_hash, newId);
           downloadedBooks += 1;
         }
+      }
+
+      const db = getDb();
+      for (const ann of remote.annotations || []) {
+        const bookId = localIdByHash.get(ann.book_hash);
+        if (!bookId || !ann.id) continue;
+        db.runSync(
+          `INSERT OR IGNORE INTO annotations (id, book_id, chapter_title, text, note, color, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [ann.id, bookId, ann.chapter_title || '', ann.text || '', ann.note || '', ann.color || 'gold', ann.created_at || new Date().toISOString()]
+        );
+      }
+      for (const bm of remote.bookmarks || []) {
+        const bookId = localIdByHash.get(bm.book_hash);
+        if (!bookId || !bm.id) continue;
+        db.runSync(
+          `INSERT OR IGNORE INTO bookmarks (id, book_id, label, chapter_title, progress_percent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [bm.id, bookId, bm.label || '', bm.chapter_title || '', bm.progress_percent ?? 0, bm.created_at || new Date().toISOString()]
+        );
+      }
+      for (const rs of remote.reading_sessions || []) {
+        const bookId = localIdByHash.get(rs.book_hash);
+        if (!bookId || !rs.id) continue;
+        db.runSync(
+          `INSERT OR IGNORE INTO reading_sessions (id, book_id, duration_seconds, day, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [rs.id, bookId, rs.duration_seconds ?? 0, rs.day || '', rs.created_at || new Date().toISOString()]
+        );
       }
     }
   } catch {
