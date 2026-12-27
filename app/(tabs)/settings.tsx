@@ -625,7 +625,6 @@ export default function SettingsScreen() {
                     {lanPairing ? 'Paired' : 'Off'}
                   </Text>
                 </View>
-            <>
           <Text style={[styles.helper, { color: palette.textMuted }]}>
             Sync books, reading progress, highlights, bookmarks, collections, and streaks directly with Gnoril Desktop on the same Wi-Fi—100% local, no cloud.
           </Text>
