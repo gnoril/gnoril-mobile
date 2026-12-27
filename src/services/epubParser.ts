@@ -201,6 +201,20 @@ export async function parseEpubFromBase64(
       else if (/\.webp$/i.test(fallbackName)) coverExt = 'webp';
     }
   }
+  if (!coverBase64) {
+    const firstImage = Array.from(manifest.values()).find(
+      (m) => m.mediaType.startsWith('image/') && !m.mediaType.includes('svg')
+    );
+    if (firstImage) {
+      const imgPath = resolveRelativePath(opfDir, firstImage.href);
+      const imgFile = zip.file(imgPath) || zip.file(decodeURIComponent(imgPath));
+      if (imgFile) {
+        coverBase64 = await imgFile.async('base64');
+        if (firstImage.mediaType.includes('png')) coverExt = 'png';
+        else if (firstImage.mediaType.includes('webp')) coverExt = 'webp';
+      }
+    }
+  }
 
   // 5. Parse NCX / Nav TOC labels keyed by resolved file path
   const labelByPath = new Map<string, string>();

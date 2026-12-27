@@ -64,6 +64,7 @@ import {
 } from '../../src/db/database';
 import { askGnoril } from '../../src/services/aiAgent';
 import { readBookBase64 } from '../../src/services/bookImporter';
+import { repairHollowLocalEpub } from '../../src/services/cloudSyncClient';
 import { loadEpubChapterHtml } from '../../src/services/epubParser';
 import {
   lookupDictionary,
@@ -237,13 +238,19 @@ function buildReaderDocument(params: {
         });
       }
 
-      window.addEventListener('load', function () {
-        applyHighlights();
+      function applyInitialScroll() {
         var initRatio = ${Number(initialScrollRatio) || 0};
         if (initRatio > 0.01) {
           var maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-          window.scrollTo(0, Math.round(maxY * initRatio));
+          if (maxY > 0) window.scrollTo(0, Math.round(maxY * initRatio));
         }
+      }
+
+      window.addEventListener('load', function () {
+        applyHighlights();
+        applyInitialScroll();
+        requestAnimationFrame(applyInitialScroll);
+        setTimeout(applyInitialScroll, 180);
       });
 
       // Scroll progress tracking
@@ -383,11 +390,34 @@ export default function ReaderScreen() {
       return;
     }
 
-    touchBookOpened(bookId);
+    if (found.progress_percent > 0) {
+      touchBookOpened(bookId);
+    }
     const parsedToc = getBookToc(bookId);
     setBook(found);
     setToc(parsedToc);
     setBookmarks(listBookmarks(bookId));
+
+    // Self-heal hollow EPUBs (missing TOC/chapters/cover from older syncs) immediately on open
+    if (
+      found.file_type === 'epub' &&
+      !found.file_uri.startsWith('sample://') &&
+      (parsedToc.length <= 1 || !found.cover_uri)
+    ) {
+      void repairHollowLocalEpub(found).then((repaired) => {
+        const nextToc = getBookToc(bookId);
+        if (nextToc.length > parsedToc.length || repaired.cover_uri !== found.cover_uri) {
+          setBook(repaired);
+          setToc(nextToc);
+          if (repaired.current_chapter_index > 0) {
+            setChapterIndex(repaired.current_chapter_index);
+            setScrollRatio(repaired.current_scroll_ratio);
+            setInitialScrollRatio(repaired.current_scroll_ratio);
+          }
+          refreshLibrary();
+        }
+      });
+    }
 
     const paramChapter = params.chapter !== undefined ? Number(params.chapter) : NaN;
     const paramScroll = params.scroll !== undefined ? Number(params.scroll) : NaN;
@@ -961,6 +991,7 @@ export default function ReaderScreen() {
           <TouchableOpacity
             onPress={() => jumpToChapter(chapterIndex - 1)}
             disabled={chapterIndex <= 0}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             style={[styles.navBtn, chapterIndex <= 0 && { opacity: 0.35 }]}
           >
             <ChevronLeft size={20} color={palette.text} />
@@ -983,6 +1014,7 @@ export default function ReaderScreen() {
           <TouchableOpacity
             onPress={() => jumpToChapter(chapterIndex + 1)}
             disabled={chapterIndex >= totalChapters - 1}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             style={[styles.navBtn, chapterIndex >= totalChapters - 1 && { opacity: 0.35 }]}
           >
             <ChevronRight size={20} color={palette.text} />

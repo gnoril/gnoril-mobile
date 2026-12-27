@@ -302,6 +302,78 @@ export function updateBookContentHash(bookId: string, contentHash: string): void
   db.runSync(`UPDATE books SET content_hash = ? WHERE id = ?`, [contentHash, bookId]);
 }
 
+export function repairBookParsedData(
+  bookId: string,
+  data: {
+    cover_uri?: string;
+    toc_json: string;
+    total_chapters: number;
+    total_words: number;
+    chunks: Omit<BookChunk, 'book_id'>[];
+  }
+): Book | null {
+  const db = getDb();
+  const existing = getBookById(bookId);
+  if (!existing) return null;
+  const totalCh = Math.max(1, data.total_chapters);
+  const pct = Math.max(0, Math.min(100, Number(existing.progress_percent || 0)));
+  const exact = (pct / 100) * totalCh;
+  const chIdx =
+    existing.current_chapter_index > 0 && existing.current_chapter_index < totalCh
+      ? existing.current_chapter_index
+      : Math.min(totalCh - 1, Math.floor(exact));
+  const scroll =
+    existing.current_chapter_index > 0 && existing.current_chapter_index < totalCh
+      ? existing.current_scroll_ratio
+      : Math.max(0, Math.min(1, exact - chIdx));
+
+  db.withTransactionSync(() => {
+    db.runSync(
+      `UPDATE books
+       SET cover_uri = CASE WHEN ? != '' THEN ? ELSE cover_uri END,
+           toc_json = ?,
+           total_chapters = ?,
+           total_words = ?,
+           current_chapter_index = ?,
+           current_scroll_ratio = ?
+       WHERE id = ?`,
+      [
+        data.cover_uri || '',
+        data.cover_uri || '',
+        data.toc_json,
+        data.total_chapters,
+        data.total_words,
+        chIdx,
+        scroll,
+        bookId,
+      ]
+    );
+    const chunkCount =
+      db.getFirstSync<{ c: number }>(`SELECT COUNT(*) as c FROM chunks WHERE book_id = ?`, [bookId])
+        ?.c ?? 0;
+    if (chunkCount === 0 && data.chunks.length > 0) {
+      for (const ch of data.chunks) {
+        db.runSync(
+          `INSERT OR IGNORE INTO chunks (book_id, chunk_id, chapter_index, chapter_name, text)
+           VALUES (?, ?, ?, ?, ?)`,
+          [bookId, ch.chunk_id, ch.chapter_index, ch.chapter_name, ch.text]
+        );
+        if (ftsAvailable) {
+          try {
+            db.runSync(
+              `INSERT INTO chunks_fts (book_id, chunk_id, chapter_name, text) VALUES (?, ?, ?, ?)`,
+              [bookId, String(ch.chunk_id), ch.chapter_name, ch.text]
+            );
+          } catch {
+            // ignore FTS errors
+          }
+        }
+      }
+    }
+  });
+  return getBookById(bookId);
+}
+
 export function deleteBook(bookId: string): void {
   const db = getDb();
   const row = db.getFirstSync<{ content_hash?: string }>(
@@ -1069,21 +1141,35 @@ export function applySyncedState(
       }
     }
 
-    // 1. Progress (Last-Write-Wins by timestamp)
+    // 1. Progress (Last-Write-Wins by timestamp, plus rescue unread/chapter-0 books from newer touch timestamps)
     for (const p of merged.progress || []) {
       const book = bookByHash.get(p.book_hash);
       if (!book) continue;
+      const fresh = db.getFirstSync<{
+        total_chapters: number;
+        progress_percent: number;
+        current_chapter_index: number;
+        last_opened_at: string;
+      }>(
+        `SELECT total_chapters, progress_percent, current_chapter_index, last_opened_at FROM books WHERE id = ?`,
+        [book.id]
+      );
+      if (!fresh) continue;
       const incomingTs = toTimestampMs(p.last_opened_at);
-      const localTs = toTimestampMs(book.last_opened_at);
+      const localTs = toTimestampMs(fresh.last_opened_at);
       const pct = Math.max(0, Math.min(100, Number(p.progress_percent || 0)));
-      if (incomingTs > localTs && (pct > 0 || book.progress_percent === 0)) {
-        const totalCh = Math.max(1, book.total_chapters || 1);
+      const needsRescue =
+        pct > 0 &&
+        (fresh.progress_percent === 0 ||
+          (fresh.current_chapter_index === 0 && pct > fresh.progress_percent + 1));
+      if (needsRescue || (incomingTs > localTs && (pct > 0 || fresh.progress_percent === 0))) {
+        const totalCh = Math.max(1, fresh.total_chapters || 1);
         const exact = (pct / 100) * totalCh;
         const chIdx = Math.min(totalCh - 1, Math.floor(exact));
         const scroll = Math.max(0, Math.min(1, exact - chIdx));
         db.runSync(
           `UPDATE books SET progress_percent = ?, current_chapter_index = ?, current_scroll_ratio = ?, last_opened_at = ? WHERE id = ?`,
-          [pct, chIdx, scroll, p.last_opened_at, book.id]
+          [pct, chIdx, scroll, p.last_opened_at || fresh.last_opened_at, book.id]
         );
       }
     }

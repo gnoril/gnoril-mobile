@@ -14,6 +14,7 @@ import {
   listReadingSessions,
   listTombstones,
   loadStoredSettings,
+  repairBookParsedData,
   saveChunkEmbeddings,
   updateBookContentHash,
 } from '../db/database';
@@ -85,6 +86,48 @@ async function computeAndCacheBookHashes(
     byHash.set(hash, { ...b, content_hash: hash });
   }
   return byHash;
+}
+
+export async function repairHollowLocalEpub(
+  book: Book,
+  headers?: Record<string, string>
+): Promise<Book> {
+  if (
+    Platform.OS === 'web' ||
+    book.file_type !== 'epub' ||
+    !book.file_uri ||
+    book.file_uri.startsWith('sample://')
+  ) {
+    return book;
+  }
+  const missingCover = !book.cover_uri;
+  const missingToc = !book.toc_json || book.toc_json === '[]' || (book.total_chapters || 0) <= 1;
+  if (!missingCover && !missingToc) return book;
+
+  try {
+    const base64 = await readBookBase64(book.file_uri);
+    const parsed = await parseEpubFromBase64(base64, book.title || 'Untitled');
+    let coverUri = book.cover_uri || '';
+    if (!coverUri && parsed.coverBase64) {
+      const coversDir = ensureLocalDir('covers');
+      const coverFile = new File(coversDir, `${book.id}.${parsed.coverExt}`);
+      coverFile.write(parsed.coverBase64, { encoding: 'base64' });
+      coverUri = coverFile.uri;
+    }
+    const updated = repairBookParsedData(book.id, {
+      cover_uri: coverUri,
+      toc_json: JSON.stringify(parsed.toc),
+      total_chapters: parsed.chapters.length,
+      total_words: parsed.totalWords,
+      chunks: parsed.chunks,
+    });
+    if (headers && book.content_hash && parsed.chunks.length > 0) {
+      void pullBookEmbeddingsFromCloud(headers, book.id, book.content_hash, parsed.chunks);
+    }
+    return updated ? { ...updated, content_hash: book.content_hash } : book;
+  } catch {
+    return book;
+  }
 }
 
 async function pullBookEmbeddingsFromCloud(
@@ -323,9 +366,16 @@ async function runSyncWithGnorilCloud(
       .map((t) => t.entity_id)
   );
 
-  // 2. Hash any unhashed local books so deduplication & matching are exact
+  // 2. Hash any unhashed local books & auto-repair any hollow EPUBs missing cover/TOC/chapters
   const localBooks = listBooks();
   const localByHash = await computeAndCacheBookHashes(localBooks, onProgress);
+  for (const [hash, b] of Array.from(localByHash.entries())) {
+    if (b.file_type === 'epub' && (!b.cover_uri || !b.toc_json || b.toc_json === '[]' || b.total_chapters <= 1)) {
+      onProgress?.(`Indexing “${b.title}”…`);
+      const repaired = await repairHollowLocalEpub(b, headers);
+      localByHash.set(hash, repaired);
+    }
+  }
   const localTitleKeys = new Set(
     Array.from(localByHash.values()).map(
       (b) => `${(b.title || '').trim().toLowerCase()}::${(b.author || '').trim().toLowerCase()}`
