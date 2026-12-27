@@ -201,14 +201,12 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
               content_hash: rb.content_hash,
               cover_uri: '',
               toc_json: '[]',
-              chunk_count: 0,
-              word_count: 0,
+              total_chapters: 0,
+              total_words: 0,
               progress_percent: rb.progress_percent ?? 0,
               current_chapter_index: 0,
               current_scroll_ratio: 0,
               last_snippet: '',
-              created_at: new Date().toISOString(),
-              last_opened_at: rb.last_opened_at || new Date().toISOString(),
             },
             []
           );
