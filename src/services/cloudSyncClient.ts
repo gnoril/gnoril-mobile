@@ -15,6 +15,7 @@ const CLOUD_TOKEN_KEY = 'gnoril_cloud_session_token';
 
 export interface CloudSyncSummary {
   uploadedBooks: number;
+  downloadedBooks: number;
   syncedAt: string;
 }
 
@@ -153,5 +154,48 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
     throw new Error(`Cloud state sync failed (${stateRes.status})`);
   }
 
-  return { uploadedBooks, syncedAt: new Date().toISOString() };
+  // 4. Pull remote state & download missing books (two-way sync)
+  let downloadedBooks = 0;
+  try {
+    const pullRes = await fetch(`${CLOUD_API_URL}/v1/sync/state`, { headers });
+    if (pullRes.ok && Platform.OS !== 'web') {
+      const remote = (await pullRes.json()) as {
+        books?: {
+          content_hash: string;
+          title: string;
+          author: string;
+          file_type: string;
+          progress_percent: number;
+          last_opened_at: string;
+        }[];
+        tombstones?: { entity_type: string; entity_id: string }[];
+      };
+
+      const localHashes = new Set(localBooks.map((b) => b.content_hash).filter(Boolean));
+      const baseDir = LegacyFileSystem.documentDirectory || '';
+      const booksDir = `${baseDir}books/`;
+
+      for (const rb of remote.books || []) {
+        if (!rb.content_hash || localHashes.has(rb.content_hash) || !baseDir) continue;
+        const dlPresign = await fetch(`${CLOUD_API_URL}/v1/books/download-url`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ content_hash: rb.content_hash, file_type: rb.file_type || 'epub' }),
+        });
+        if (!dlPresign.ok) continue;
+        const { download_url } = (await dlPresign.json()) as { download_url: string };
+        const ext = rb.file_type === 'pdf' ? 'pdf' : 'epub';
+        const destUri = `${booksDir}${rb.content_hash}.${ext}`;
+        await LegacyFileSystem.makeDirectoryAsync(booksDir, { intermediates: true }).catch(() => {});
+        const dlResult = await LegacyFileSystem.downloadAsync(download_url, destUri);
+        if (dlResult.status >= 200 && dlResult.status < 300) {
+          downloadedBooks += 1;
+        }
+      }
+    }
+  } catch {
+    // non-fatal: push already succeeded
+  }
+
+  return { uploadedBooks, downloadedBooks, syncedAt: new Date().toISOString() };
 }
