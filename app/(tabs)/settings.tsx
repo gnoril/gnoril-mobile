@@ -117,7 +117,7 @@ export default function SettingsScreen() {
     setCloudBusy(true);
     try {
       const result = await WebBrowser.openAuthSessionAsync(
-        'https://app.gnoril.com/login?client=mobile',
+        'https://cloud.gnoril.com/login?client=mobile',
         'gnoril://auth/callback'
       );
       if (result.type === 'success' && result.url) {
@@ -605,14 +605,14 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
-                  onPress={() => void WebBrowser.openBrowserAsync('https://app.gnoril.com/?tab=usage')}
+                  onPress={() => void WebBrowser.openBrowserAsync('https://cloud.gnoril.com/?tab=usage')}
                   style={[styles.saveBtn, { flex: 1, backgroundColor: palette.accent }]}
                 >
                   <Text style={[styles.saveBtnText, { color: palette.accentText }]}>Upgrade to Pro</Text>
                 </TouchableOpacity>
               )}
               <TouchableOpacity
-                onPress={() => void WebBrowser.openBrowserAsync('https://app.gnoril.com/?tab=usage')}
+                onPress={() => void WebBrowser.openBrowserAsync('https://cloud.gnoril.com/?tab=usage')}
                 style={[styles.saveBtn, { flex: 1, backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border }]}
               >
                 <Text style={[styles.saveBtnText, { color: palette.textMuted }]}>Plan &amp; Usage</Text>
