@@ -63,6 +63,7 @@ export default function SettingsScreen() {
   const [cloudToken, setCloudToken] = useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudStatusText, setCloudStatusText] = useState('');
+  const [fusionEnabled, setFusionEnabled] = useState(false);
   const [fusionStats, setFusionStats] = useState<{
     plan?: string;
     ai_quota?: { enabled?: boolean; pct_5h?: number; pct_week?: number };
@@ -586,14 +587,20 @@ export default function SettingsScreen() {
             )}
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <TouchableOpacity
-                onPress={() => {
-                  setBaseUrl('https://api.gnoril.com/v1/llm');
-                  setModel('DeepSeek-V4.1-Flash');
-                  if (cloudToken) setApiKey(cloudToken);
-                }}
-                style={[styles.saveBtn, { flex: 1, backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border }]}
+                onPress={() => setFusionEnabled((v) => !v)}
+                style={[
+                  styles.saveBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: fusionEnabled ? palette.accent : palette.surfaceAlt,
+                    borderWidth: 1,
+                    borderColor: fusionEnabled ? palette.accent : palette.border,
+                  },
+                ]}
               >
-                <Text style={[styles.saveBtnText, { color: palette.text }]}>Gnoril Fusion</Text>
+                <Text style={[styles.saveBtnText, { color: fusionEnabled ? palette.accentText : palette.text }]}>
+                  {fusionEnabled ? 'Gnoril Fusion · On' : 'Gnoril Fusion'}
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => void WebBrowser.openBrowserAsync('https://app.gnoril.com/?tab=usage')}
