@@ -302,6 +302,39 @@ export function updateBookContentHash(bookId: string, contentHash: string): void
   db.runSync(`UPDATE books SET content_hash = ? WHERE id = ?`, [contentHash, bookId]);
 }
 
+export function findChapterForQuoteOrTitle(
+  bookId: string,
+  text?: string,
+  chapterTitle?: string
+): number | null {
+  const db = getDb();
+  const cleanText = (text || '').replace(/\s+/g, ' ').trim();
+  if (cleanText.length >= 6) {
+    for (const len of [50, 28, 16]) {
+      const needle = cleanText.slice(0, Math.min(len, cleanText.length));
+      if (needle.length < 6) continue;
+      const row = db.getFirstSync<{ chapter_index: number }>(
+        `SELECT chapter_index FROM chunks WHERE book_id = ? AND text LIKE ? LIMIT 1`,
+        [bookId, `%${needle}%`]
+      );
+      if (row && Number.isFinite(row.chapter_index)) return row.chapter_index;
+    }
+  }
+  const cleanTitle = (chapterTitle || '').trim().toLowerCase();
+  if (cleanTitle) {
+    const toc = getBookToc(bookId);
+    const exact = toc.find((t) => (t.title || '').trim().toLowerCase() === cleanTitle);
+    if (exact) return exact.index;
+    const partial = toc.find(
+      (t) =>
+        (t.title || '').trim().toLowerCase().includes(cleanTitle) ||
+        cleanTitle.includes((t.title || '').trim().toLowerCase())
+    );
+    if (partial) return partial.index;
+  }
+  return null;
+}
+
 export function repairBookParsedData(
   bookId: string,
   data: {
@@ -368,6 +401,39 @@ export function repairBookParsedData(
             // ignore FTS errors
           }
         }
+      }
+    }
+    // Backfill chapter_index on any synced highlights/bookmarks that were saved as 0 while hollow
+    const zeroAnns = db.getAllSync<{ id: string; text: string; chapter_title: string }>(
+      `SELECT id, text, chapter_title FROM annotations WHERE book_id = ? AND chapter_index = 0`,
+      [bookId]
+    );
+    for (const a of zeroAnns) {
+      const resolved = findChapterForQuoteOrTitle(bookId, a.text, a.chapter_title);
+      if (resolved !== null && resolved > 0) {
+        db.runSync(`UPDATE annotations SET chapter_index = ? WHERE id = ?`, [resolved, a.id]);
+      }
+    }
+    const zeroBms = db.getAllSync<{
+      id: string;
+      chapter_title: string;
+      progress_percent: number;
+    }>(
+      `SELECT id, chapter_title, progress_percent FROM bookmarks WHERE book_id = ? AND chapter_index = 0 AND scroll_ratio = 0`,
+      [bookId]
+    );
+    for (const bm of zeroBms) {
+      const byTitle = findChapterForQuoteOrTitle(bookId, '', bm.chapter_title);
+      const bmPct = Math.max(0, Math.min(100, Number(bm.progress_percent || 0)));
+      const bmExact = (bmPct / 100) * totalCh;
+      const bmCh = byTitle !== null ? byTitle : Math.min(totalCh - 1, Math.floor(bmExact));
+      const bmScroll = byTitle !== null ? 0 : Math.max(0, Math.min(1, bmExact - bmCh));
+      if (bmCh > 0 || bmScroll > 0) {
+        db.runSync(`UPDATE bookmarks SET chapter_index = ?, scroll_ratio = ? WHERE id = ?`, [
+          bmCh,
+          bmScroll,
+          bm.id,
+        ]);
       }
     }
   });
@@ -1178,25 +1244,31 @@ export function applySyncedState(
     for (const a of merged.annotations || []) {
       const book = bookByHash.get(a.book_hash);
       if (!book || !a.text?.trim()) continue;
-      const exists = db.getFirstSync<{ id: string; note: string }>(
-        `SELECT id, note FROM annotations WHERE id = ? OR (book_id = ? AND text = ?) LIMIT 1`,
+      const resolvedChapter = findChapterForQuoteOrTitle(book.id, a.text, a.chapter_title) ?? 0;
+      const exists = db.getFirstSync<{ id: string; note: string; chapter_index: number }>(
+        `SELECT id, note, chapter_index FROM annotations WHERE id = ? OR (book_id = ? AND text = ?) LIMIT 1`,
         [a.id, book.id, a.text]
       );
       if (exists) {
-        if ((a.note && a.note !== exists.note) || a.color) {
+        if ((a.note && a.note !== exists.note) || a.color || (exists.chapter_index === 0 && resolvedChapter > 0)) {
           db.runSync(
-            `UPDATE annotations SET note = CASE WHEN ? != '' THEN ? ELSE note END, color = CASE WHEN ? != '' THEN ? ELSE color END WHERE id = ?`,
-            [a.note || '', a.note || '', a.color || '', a.color || '', exists.id]
+            `UPDATE annotations
+             SET note = CASE WHEN ? != '' THEN ? ELSE note END,
+                 color = CASE WHEN ? != '' THEN ? ELSE color END,
+                 chapter_index = CASE WHEN chapter_index = 0 AND ? > 0 THEN ? ELSE chapter_index END
+             WHERE id = ?`,
+            [a.note || '', a.note || '', a.color || '', a.color || '', resolvedChapter, resolvedChapter, exists.id]
           );
         }
         continue;
       }
       db.runSync(
         `INSERT INTO annotations (id, book_id, chapter_index, chapter_title, text, note, color, created_at)
-         VALUES (?, ?, 0, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           a.id || createId(),
           book.id,
+          resolvedChapter,
           a.chapter_title || '',
           a.text,
           a.note || '',
@@ -1206,20 +1278,41 @@ export function applySyncedState(
       );
     }
 
-    // 3. Bookmarks (union by ID)
+    // 3. Bookmarks (union by ID, computing real chapter_index + scroll_ratio from fresh total_chapters)
     for (const bm of merged.bookmarks || []) {
       const book = bookByHash.get(bm.book_hash);
       if (!book) continue;
-      const totalCh = Math.max(1, book.total_chapters || 1);
+      const freshCh =
+        db.getFirstSync<{ total_chapters: number }>(`SELECT total_chapters FROM books WHERE id = ?`, [book.id])
+          ?.total_chapters ?? book.total_chapters;
+      const totalCh = Math.max(1, freshCh || 1);
       const pct = Math.max(0, Math.min(100, Number(bm.progress_percent || 0)));
-      const chIdx = Math.min(totalCh - 1, Math.floor((pct / 100) * totalCh));
+      const byTitle = findChapterForQuoteOrTitle(book.id, '', bm.chapter_title);
+      const exact = (pct / 100) * totalCh;
+      const chIdx = byTitle !== null ? byTitle : Math.min(totalCh - 1, Math.floor(exact));
+      const scroll = byTitle !== null ? 0 : Math.max(0, Math.min(1, exact - chIdx));
+      const existingBm = db.getFirstSync<{ id: string; chapter_index: number }>(
+        `SELECT id, chapter_index FROM bookmarks WHERE id = ?`,
+        [bm.id]
+      );
+      if (existingBm) {
+        if (existingBm.chapter_index === 0 && (chIdx > 0 || scroll > 0)) {
+          db.runSync(`UPDATE bookmarks SET chapter_index = ?, scroll_ratio = ? WHERE id = ?`, [
+            chIdx,
+            scroll,
+            existingBm.id,
+          ]);
+        }
+        continue;
+      }
       db.runSync(
         `INSERT OR IGNORE INTO bookmarks (id, book_id, chapter_index, scroll_ratio, label, chapter_title, progress_percent, created_at)
-         VALUES (?, ?, ?, 0, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           bm.id || createId(),
           book.id,
           chIdx,
+          scroll,
           bm.label || '',
           bm.chapter_title || '',
           pct,

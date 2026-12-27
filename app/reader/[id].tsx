@@ -49,6 +49,7 @@ import {
   createBookmark,
   createChatSession,
   deleteBookmark,
+  findChapterForQuoteOrTitle,
   getBookById,
   getBookToc,
   getChapterChunks,
@@ -127,11 +128,13 @@ function buildReaderDocument(params: {
   settings: ReaderSettings;
   initialScrollRatio: number;
   highlights: Annotation[];
+  targetQuote?: string;
 }): string {
-  const { bodyHtml, bg, text, muted, border, settings, initialScrollRatio, highlights } = params;
+  const { bodyHtml, bg, text, muted, border, settings, initialScrollRatio, highlights, targetQuote } = params;
   const serializedHighlights = JSON.stringify(
     highlights.map((h) => ({ text: h.text, color: h.color }))
   ).replace(/</g, '\\u003c');
+  const serializedTargetQuote = JSON.stringify((targetQuote || '').trim()).replace(/</g, '\\u003c');
 
   return `<!DOCTYPE html>
 <html>
@@ -238,7 +241,32 @@ function buildReaderDocument(params: {
         });
       }
 
+      var targetQuote = ${serializedTargetQuote};
+      function scrollToTargetQuote() {
+        if (!targetQuote || targetQuote.length < 3) return false;
+        var marks = document.querySelectorAll('mark.gnoril-hl');
+        var qLower = targetQuote.slice(0, 60).toLowerCase();
+        for (var i = 0; i < marks.length; i++) {
+          if ((marks[i].textContent || '').toLowerCase().indexOf(qLower) !== -1) {
+            marks[i].scrollIntoView({ behavior: 'auto', block: 'center' });
+            return true;
+          }
+        }
+        var root = document.getElementById('reader-root');
+        if (!root) return false;
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var node;
+        while ((node = walker.nextNode())) {
+          if ((node.nodeValue || '').toLowerCase().indexOf(qLower) !== -1 && node.parentElement) {
+            node.parentElement.scrollIntoView({ behavior: 'auto', block: 'center' });
+            return true;
+          }
+        }
+        return false;
+      }
+
       function applyInitialScroll() {
+        if (scrollToTargetQuote()) return;
         var initRatio = ${Number(initialScrollRatio) || 0};
         if (initRatio > 0.01) {
           var maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
@@ -323,8 +351,18 @@ function buildReaderDocument(params: {
 export default function ReaderScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id?: string; chapter?: string; scroll?: string }>();
+  const params = useLocalSearchParams<{
+    id?: string;
+    chapter?: string;
+    scroll?: string;
+    quote?: string;
+    chapterTitle?: string;
+    bmProgress?: string;
+  }>();
   const bookId = Array.isArray(params.id) ? params.id[0] : params.id || '';
+  const paramQuote = Array.isArray(params.quote) ? params.quote[0] : params.quote || '';
+  const paramChapterTitle = Array.isArray(params.chapterTitle) ? params.chapterTitle[0] : params.chapterTitle || '';
+  const paramBmProgress = Number(Array.isArray(params.bmProgress) ? params.bmProgress[0] : params.bmProgress);
 
   const palette = useAppStore((s) => s.palette);
   const theme = useAppStore((s) => s.theme);
@@ -339,6 +377,7 @@ export default function ReaderScreen() {
   const [chapterIndex, setChapterIndex] = useState(0);
   const [scrollRatio, setScrollRatio] = useState(0);
   const [initialScrollRatio, setInitialScrollRatio] = useState(0);
+  const [targetQuote, setTargetQuote] = useState(paramQuote);
   const [chapterHtml, setChapterHtml] = useState('');
   const [loadingChapter, setLoadingChapter] = useState(true);
   const [showChrome, setShowChrome] = useState(true);
@@ -421,15 +460,30 @@ export default function ReaderScreen() {
 
     const paramChapter = params.chapter !== undefined ? Number(params.chapter) : NaN;
     const paramScroll = params.scroll !== undefined ? Number(params.scroll) : NaN;
-    const startChapter = Number.isFinite(paramChapter)
+    let startChapter = Number.isFinite(paramChapter)
       ? Math.max(0, Math.min(Math.max(0, parsedToc.length - 1), paramChapter))
       : found.current_chapter_index;
-    const startScroll = Number.isFinite(paramScroll)
+    let startScroll = Number.isFinite(paramScroll)
       ? Math.max(0, Math.min(1, paramScroll))
       : Number.isFinite(paramChapter)
         ? 0
         : found.current_scroll_ratio;
 
+    if (paramQuote && startChapter === 0) {
+      const resolved = findChapterForQuoteOrTitle(bookId, paramQuote, paramChapterTitle);
+      if (resolved !== null && resolved > 0) startChapter = resolved;
+    } else if (Number.isFinite(paramBmProgress) && paramBmProgress > 0 && startChapter === 0 && startScroll === 0 && parsedToc.length > 1) {
+      const byTitle = findChapterForQuoteOrTitle(bookId, '', paramChapterTitle);
+      if (byTitle !== null) {
+        startChapter = byTitle;
+      } else {
+        const exact = (Math.min(100, paramBmProgress) / 100) * parsedToc.length;
+        startChapter = Math.min(parsedToc.length - 1, Math.floor(exact));
+        startScroll = Math.max(0, Math.min(1, exact - startChapter));
+      }
+    }
+
+    setTargetQuote(paramQuote);
     setChapterIndex(startChapter);
     setScrollRatio(startScroll);
     setInitialScrollRatio(startScroll);
@@ -539,6 +593,7 @@ export default function ReaderScreen() {
     setInitialScrollRatio(nextScroll);
     setScrollRatio(nextScroll);
     setChapterIndex(clamped);
+    setTargetQuote('');
     setSelectedText('');
     persistProgress(clamped, nextScroll);
   };
@@ -735,6 +790,7 @@ export default function ReaderScreen() {
       settings: readerSettings,
       initialScrollRatio,
       highlights: chapterAnnotations,
+      targetQuote,
     });
   }, [
     chapterHtml,
@@ -745,6 +801,7 @@ export default function ReaderScreen() {
     readerSettings,
     initialScrollRatio,
     chapterAnnotations,
+    targetQuote,
   ]);
 
   if (!book) {
@@ -1381,7 +1438,19 @@ export default function ReaderScreen() {
                       style={{ flex: 1 }}
                       onPress={() => {
                         setBookmarksOpen(false);
-                        jumpToChapter(bm.chapter_index, bm.scroll_ratio);
+                        let targetCh = bm.chapter_index;
+                        let targetScroll = bm.scroll_ratio;
+                        if (targetCh === 0 && targetScroll === 0 && bm.progress_percent > 0 && totalChapters > 1) {
+                          const byTitle = findChapterForQuoteOrTitle(book.id, '', bm.chapter_title);
+                          if (byTitle !== null) {
+                            targetCh = byTitle;
+                          } else {
+                            const exact = (Math.min(100, bm.progress_percent) / 100) * totalChapters;
+                            targetCh = Math.min(totalChapters - 1, Math.floor(exact));
+                            targetScroll = Math.max(0, Math.min(1, exact - targetCh));
+                          }
+                        }
+                        jumpToChapter(targetCh, targetScroll);
                       }}
                     >
                       <Text numberOfLines={1} style={[styles.bmTitle, { color: palette.text }]}>

@@ -129,7 +129,12 @@ export default function SavedScreen() {
                 onPress={() =>
                   router.push({
                     pathname: '/reader/[id]',
-                    params: { id: a.book_id, chapter: String(a.chapter_index) },
+                    params: {
+                      id: a.book_id,
+                      chapter: String(a.chapter_index),
+                      quote: a.text.slice(0, 140),
+                      chapterTitle: a.chapter_title || '',
+                    },
                   })
                 }
                 style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
@@ -194,6 +199,8 @@ export default function SavedScreen() {
                     id: bm.book_id,
                     chapter: String(bm.chapter_index),
                     scroll: String(bm.scroll_ratio),
+                    bmProgress: String(bm.progress_percent || 0),
+                    chapterTitle: bm.chapter_title || '',
                   },
                 })
               }
