@@ -586,22 +586,31 @@ export default function SettingsScreen() {
               </View>
             )}
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TouchableOpacity
-                onPress={() => setFusionEnabled((v) => !v)}
-                style={[
-                  styles.saveBtn,
-                  {
-                    flex: 1,
-                    backgroundColor: fusionEnabled ? palette.accent : palette.surfaceAlt,
-                    borderWidth: 1,
-                    borderColor: fusionEnabled ? palette.accent : palette.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.saveBtnText, { color: fusionEnabled ? palette.accentText : palette.text }]}>
-                  {fusionEnabled ? 'Gnoril Fusion · On' : 'Gnoril Fusion'}
-                </Text>
-              </TouchableOpacity>
+              {fusionStats?.ai_quota?.enabled ? (
+                <TouchableOpacity
+                  onPress={() => setFusionEnabled((v) => !v)}
+                  style={[
+                    styles.saveBtn,
+                    {
+                      flex: 1,
+                      backgroundColor: fusionEnabled ? palette.accent : palette.surfaceAlt,
+                      borderWidth: 1,
+                      borderColor: fusionEnabled ? palette.accent : palette.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.saveBtnText, { color: fusionEnabled ? palette.accentText : palette.text }]}>
+                    {fusionEnabled ? 'Gnoril Fusion · On' : 'Gnoril Fusion'}
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => void WebBrowser.openBrowserAsync('https://app.gnoril.com/?tab=usage')}
+                  style={[styles.saveBtn, { flex: 1, backgroundColor: palette.accent }]}
+                >
+                  <Text style={[styles.saveBtnText, { color: palette.accentText }]}>Upgrade to Pro</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 onPress={() => void WebBrowser.openBrowserAsync('https://app.gnoril.com/?tab=usage')}
                 style={[styles.saveBtn, { flex: 1, backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border }]}
