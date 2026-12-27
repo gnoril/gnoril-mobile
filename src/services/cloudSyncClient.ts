@@ -11,6 +11,7 @@ import {
   listCollections,
   listReadingSessions,
   listTombstones,
+  updateBookContentHash,
 } from '../db/database';
 
 const CLOUD_API_URL = 'https://api.gnoril.com';
@@ -199,13 +200,17 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
       };
 
       const localHashes = new Set(localBooks.map((b) => b.content_hash).filter(Boolean));
+      const localTitleKeys = new Set(
+        localBooks.map((b) => `${(b.title || '').trim().toLowerCase()}::${(b.author || '').trim().toLowerCase()}`)
+      );
       const localIdByHash = new Map<string, string>();
       for (const [id, h] of hashByLocalId.entries()) localIdByHash.set(h, id);
       const baseDir = LegacyFileSystem.documentDirectory || '';
       const booksDir = `${baseDir}books/`;
 
       for (const rb of remote.books || []) {
-        if (!rb.content_hash || localHashes.has(rb.content_hash) || !baseDir) continue;
+        const titleKey = `${(rb.title || '').trim().toLowerCase()}::${(rb.author || '').trim().toLowerCase()}`;
+        if (!rb.content_hash || localHashes.has(rb.content_hash) || localTitleKeys.has(titleKey) || !baseDir) continue;
         const dlPresign = await fetch(`${CLOUD_API_URL}/v1/books/download-url`, {
           method: 'POST',
           headers,
@@ -238,6 +243,9 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
             },
             []
           );
+          updateBookContentHash(newId, rb.content_hash);
+          localHashes.add(rb.content_hash);
+          localTitleKeys.add(titleKey);
           localIdByHash.set(rb.content_hash, newId);
           downloadedBooks += 1;
         }
