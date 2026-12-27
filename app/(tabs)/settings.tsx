@@ -589,6 +589,7 @@ export default function SettingsScreen() {
                 onPress={() => {
                   setBaseUrl('https://api.gnoril.com/v1/llm');
                   setModel('DeepSeek-V4.1-Flash');
+                  if (cloudToken) setApiKey(cloudToken);
                 }}
                 style={[styles.saveBtn, { flex: 1, backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border }]}
               >
