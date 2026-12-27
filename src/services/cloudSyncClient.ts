@@ -2,6 +2,8 @@ import { Platform } from 'react-native';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import {
+  createId,
+  insertBookWithChunks,
   listAnnotations,
   listBookmarks,
   listBooks,
@@ -189,6 +191,27 @@ export async function syncWithGnorilCloud(): Promise<CloudSyncSummary> {
         await LegacyFileSystem.makeDirectoryAsync(booksDir, { intermediates: true }).catch(() => {});
         const dlResult = await LegacyFileSystem.downloadAsync(download_url, destUri);
         if (dlResult.status >= 200 && dlResult.status < 300) {
+          insertBookWithChunks(
+            {
+              id: createId(),
+              title: rb.title || 'Untitled',
+              author: rb.author || '',
+              file_uri: destUri,
+              file_type: ext,
+              content_hash: rb.content_hash,
+              cover_uri: '',
+              toc_json: '[]',
+              chunk_count: 0,
+              word_count: 0,
+              progress_percent: rb.progress_percent ?? 0,
+              current_chapter_index: 0,
+              current_scroll_ratio: 0,
+              last_snippet: '',
+              created_at: new Date().toISOString(),
+              last_opened_at: rb.last_opened_at || new Date().toISOString(),
+            },
+            []
+          );
           downloadedBooks += 1;
         }
       }
