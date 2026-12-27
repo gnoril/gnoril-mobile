@@ -69,8 +69,10 @@ export default function SettingsScreen() {
     setCloudBusy(true);
     setCloudStatusText('Syncing with Gnoril Cloud…');
     try {
-      const summary = await syncWithGnorilCloud();
-      setCloudStatusText(`Synced (${summary.uploadedBooks} uploaded).`);
+      const summary = await syncWithGnorilCloud((stage) => setCloudStatusText(stage));
+      setCloudStatusText(
+        `Synced (${summary.downloadedBooks} downloaded, ${summary.uploadedBooks} uploaded).`
+      );
       refreshLibrary();
     } catch (err: any) {
       setCloudStatusText(err?.message || 'Cloud sync failed.');
