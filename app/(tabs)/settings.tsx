@@ -517,33 +517,44 @@ export default function SettingsScreen() {
           )}
         </View>
 
-        {/* Gnoril Cloud Sync (disabled / signed out by default) */}
+        {/* Sync (Local Wi-Fi + Gnoril Cloud under one collapsible section) */}
         <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <TouchableOpacity
-            onPress={() => toggleSection('cloud')}
+            onPress={() => toggleSection('sync')}
             style={[styles.sectionHeader, { justifyContent: 'space-between' }]}
             activeOpacity={0.7}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Cloud size={15} color={palette.textMuted} />
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>Gnoril Cloud Sync</Text>
+              <RefreshCw size={15} color={palette.textMuted} />
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Sync</Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text style={{ fontSize: 11, color: palette.textMuted }}>
-                {cloudToken ? 'Connected' : 'Off'}
+                {cloudToken || lanPairing ? 'Active' : 'Off'}
               </Text>
-              {openSection === 'cloud' ? (
+              {openSection === 'sync' ? (
                 <ChevronDown size={16} color={palette.textMuted} />
               ) : (
                 <ChevronRight size={16} color={palette.textMuted} />
               )}
             </View>
           </TouchableOpacity>
-          {openSection === 'cloud' && (
-            <>
-              <Text style={[styles.helper, { color: palette.textMuted }]}>
-                Optional encrypted cloud sync across Desktop and Mobile via Gnoril Cloud (Free tier: 10 books). Disabled by default.
-              </Text>
+          {openSection === 'sync' && (
+            <View style={{ gap: 14 }}>
+              {/* Gnoril Cloud Sync */}
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Cloud size={14} color={palette.textMuted} />
+                    <Text style={[styles.sectionTitle, { color: palette.text, fontSize: 13 }]}>Gnoril Cloud Sync</Text>
+                  </View>
+                  <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                    {cloudToken ? 'On' : 'Off'}
+                  </Text>
+                </View>
+                <Text style={[styles.helper, { color: palette.textMuted }]}>
+                  Sync across your devices.
+                </Text>
               {!cloudToken ? (
                 <TouchableOpacity
                   onPress={handleCloudSignIn}
@@ -601,34 +612,19 @@ export default function SettingsScreen() {
                   )}
                 </>
               )}
-            </>
-          )}
-        </View>
+              </View>
 
-        {/* Local Wi-Fi Sync */}
-        <View style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-          <TouchableOpacity
-            onPress={() => toggleSection('lan')}
-            style={[styles.sectionHeader, { justifyContent: 'space-between' }]}
-            activeOpacity={0.7}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Wifi size={15} color={palette.textMuted} />
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>Local Wi-Fi Sync</Text>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={{ fontSize: 11, color: palette.textMuted }}>
-                {lanPairing ? 'Paired' : 'Off'}
-              </Text>
-              {openSection === 'lan' ? (
-                <ChevronDown size={16} color={palette.textMuted} />
-              ) : (
-                <ChevronRight size={16} color={palette.textMuted} />
-              )}
-            </View>
-          </TouchableOpacity>
-          {openSection === 'lan' && (
-            <>
+              {/* Local Wi-Fi Sync */}
+              <View style={{ gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: palette.border }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Wifi size={14} color={palette.textMuted} />
+                    <Text style={[styles.sectionTitle, { color: palette.text, fontSize: 13 }]}>Local Wi-Fi Sync</Text>
+                  </View>
+                  <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                    {lanPairing ? 'Paired' : 'Off'}
+                  </Text>
+                </View>
           <Text style={[styles.helper, { color: palette.textMuted }]}>
             Sync books, reading progress, highlights, bookmarks, collections, and streaks directly with Gnoril Desktop on the same Wi-Fi—100% local, no cloud.
           </Text>
@@ -813,7 +809,8 @@ export default function SettingsScreen() {
               </View>
             </>
           )}
-            </>
+              </View>
+            </View>
           )}
         </View>
 
