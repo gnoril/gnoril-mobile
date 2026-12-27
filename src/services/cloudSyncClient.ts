@@ -241,7 +241,19 @@ async function downloadBookFromCloud(
   return { ...saved, content_hash: remote.content_hash };
 }
 
-export async function syncWithGnorilCloud(
+let inFlightCloudSync: Promise<CloudSyncSummary> | null = null;
+
+export function syncWithGnorilCloud(
+  onProgress?: (stage: string) => void
+): Promise<CloudSyncSummary> {
+  if (inFlightCloudSync) return inFlightCloudSync;
+  inFlightCloudSync = runSyncWithGnorilCloud(onProgress).finally(() => {
+    inFlightCloudSync = null;
+  });
+  return inFlightCloudSync;
+}
+
+async function runSyncWithGnorilCloud(
   onProgress?: (stage: string) => void
 ): Promise<CloudSyncSummary> {
   const token = await getCloudToken();

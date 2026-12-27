@@ -1092,11 +1092,19 @@ export function applySyncedState(
     for (const a of merged.annotations || []) {
       const book = bookByHash.get(a.book_hash);
       if (!book || !a.text?.trim()) continue;
-      const exists = db.getFirstSync<{ id: string }>(
-        `SELECT id FROM annotations WHERE id = ? OR (book_id = ? AND text = ?) LIMIT 1`,
+      const exists = db.getFirstSync<{ id: string; note: string }>(
+        `SELECT id, note FROM annotations WHERE id = ? OR (book_id = ? AND text = ?) LIMIT 1`,
         [a.id, book.id, a.text]
       );
-      if (exists) continue;
+      if (exists) {
+        if ((a.note && a.note !== exists.note) || a.color) {
+          db.runSync(
+            `UPDATE annotations SET note = CASE WHEN ? != '' THEN ? ELSE note END, color = CASE WHEN ? != '' THEN ? ELSE color END WHERE id = ?`,
+            [a.note || '', a.note || '', a.color || '', a.color || '', exists.id]
+          );
+        }
+        continue;
+      }
       db.runSync(
         `INSERT INTO annotations (id, book_id, chapter_index, chapter_title, text, note, color, created_at)
          VALUES (?, ?, 0, ?, ?, ?, ?, ?)`,
