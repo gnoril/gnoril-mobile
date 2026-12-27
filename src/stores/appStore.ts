@@ -17,6 +17,7 @@ import {
   getEmbeddingModelStatus,
   indexPendingLibraryVectors,
 } from '../services/embeddings';
+import { hasCloudSessionToken, syncWithGnorilCloud } from '../services/cloudSyncClient';
 import { syncWithDesktop } from '../services/lanSyncClient';
 import { DESKTOP_PALETTES, getDesktopPaletteById, PALETTES, type Palette, type ThemeMode } from '../theme/palettes';
 import {
@@ -104,7 +105,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           }
         })();
       }
-      // Silently auto-sync with paired Desktop on app launch
+      // Silently auto-sync with paired Desktop or Gnoril Cloud on app launch
       if (Platform.OS !== 'web') {
         void (async () => {
           try {
@@ -115,6 +116,14 @@ export const useAppStore = create<AppState>((set, get) => ({
             }
           } catch {
             // Silent when Desktop is offline or on a different Wi-Fi network
+          }
+          try {
+            if (await hasCloudSessionToken()) {
+              await syncWithGnorilCloud();
+              get().refreshLibrary();
+            }
+          } catch {
+            // Silent when offline or cloud token expired
           }
         })();
       }
