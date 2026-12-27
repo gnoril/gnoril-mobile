@@ -63,6 +63,25 @@ export default function SettingsScreen() {
   const [cloudToken, setCloudToken] = useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudStatusText, setCloudStatusText] = useState('');
+  const [fusionStats, setFusionStats] = useState<{
+    plan?: string;
+    ai_quota?: { enabled?: boolean; pct_5h?: number; pct_week?: number };
+  } | null>(null);
+
+  useEffect(() => {
+    if (!cloudToken) {
+      setFusionStats(null);
+      return;
+    }
+    fetch('https://api.gnoril.com/v1/sync/stats', {
+      headers: { 'X-Session-Token': cloudToken, Accept: 'application/json' },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setFusionStats(d);
+      })
+      .catch(() => {});
+  }, [cloudToken]);
 
   const handleCloudSyncNow = async () => {
     if (cloudBusy) return;
@@ -421,7 +440,7 @@ export default function SettingsScreen() {
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Cpu size={15} color={palette.textMuted} />
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>AI Companion (BYOM)</Text>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Intelligence</Text>
             </View>
             {openSection === 'ai' ? (
               <ChevronDown size={16} color={palette.textMuted} />
@@ -515,6 +534,74 @@ export default function SettingsScreen() {
               <Text style={[styles.saveBtnText, { color: palette.accentText }]}>Save AI Settings</Text>
             )}
           </TouchableOpacity>
+
+          {/* Gnoril Fusion — hosted compute */}
+          <View style={{ gap: 8, paddingTop: 12, marginTop: 6, borderTopWidth: 1, borderTopColor: palette.border }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={[styles.sectionTitle, { color: palette.text, fontSize: 13 }]}>Gnoril Fusion</Text>
+              <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                {fusionStats?.plan ? fusionStats.plan.toUpperCase() : 'Hosted Compute'}
+              </Text>
+            </View>
+            <Text style={[styles.helper, { color: palette.textMuted }]}>
+              Hosted AI for Chat, Research Mode, and chapter summaries with rolling 5-hour and weekly quotas.
+            </Text>
+            {fusionStats?.ai_quota?.enabled && (
+              <View style={{ gap: 8 }}>
+                <View style={{ gap: 4 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={{ fontSize: 11, color: palette.textMuted }}>5-Hour AI Quota</Text>
+                    <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                      {Math.round(fusionStats.ai_quota.pct_5h ?? 0)}%
+                    </Text>
+                  </View>
+                  <View style={{ height: 5, borderRadius: 99, backgroundColor: palette.surfaceAlt, overflow: 'hidden' }}>
+                    <View
+                      style={{
+                        height: '100%',
+                        width: `${Math.min(100, fusionStats.ai_quota.pct_5h ?? 0)}%`,
+                        backgroundColor: palette.accent,
+                      }}
+                    />
+                  </View>
+                </View>
+                <View style={{ gap: 4 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={{ fontSize: 11, color: palette.textMuted }}>Weekly AI Quota</Text>
+                    <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                      {Math.round(fusionStats.ai_quota.pct_week ?? 0)}%
+                    </Text>
+                  </View>
+                  <View style={{ height: 5, borderRadius: 99, backgroundColor: palette.surfaceAlt, overflow: 'hidden' }}>
+                    <View
+                      style={{
+                        height: '100%',
+                        width: `${Math.min(100, fusionStats.ai_quota.pct_week ?? 0)}%`,
+                        backgroundColor: palette.accent,
+                      }}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setBaseUrl('https://api.gnoril.com/v1/llm');
+                  setModel('DeepSeek-V4.1-Flash');
+                }}
+                style={[styles.saveBtn, { flex: 1, backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border }]}
+              >
+                <Text style={[styles.saveBtnText, { color: palette.text }]}>Gnoril Fusion</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => void WebBrowser.openBrowserAsync('https://app.gnoril.com/?tab=usage')}
+                style={[styles.saveBtn, { flex: 1, backgroundColor: palette.surfaceAlt, borderWidth: 1, borderColor: palette.border }]}
+              >
+                <Text style={[styles.saveBtnText, { color: palette.textMuted }]}>Plan &amp; Usage</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
             </>
           )}
         </View>
