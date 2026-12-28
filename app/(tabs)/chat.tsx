@@ -197,17 +197,43 @@ export default function ChatScreen() {
                 hitSlop={8}
                 style={styles.modeTab}
               >
-                <Text
-                  style={[
-                    styles.modeText,
-                    {
-                      color: active ? palette.text : palette.textMuted,
-                      fontWeight: active ? '700' : '500',
-                    },
-                  ]}
-                >
-                  {m === 'chat' ? 'Chat' : 'Research'}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text
+                    style={[
+                      styles.modeText,
+                      {
+                        color: active ? palette.text : palette.textMuted,
+                        fontWeight: active ? '700' : '500',
+                      },
+                    ]}
+                  >
+                    {m === 'chat' ? 'Chat' : 'Research'}
+                  </Text>
+                  {m === 'research' && (
+                    <View
+                      style={{
+                        paddingHorizontal: 5,
+                        paddingVertical: 1,
+                        borderRadius: 999,
+                        backgroundColor: palette.surfaceAlt,
+                        borderWidth: 1,
+                        borderColor: palette.border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 8,
+                          fontWeight: '700',
+                          letterSpacing: 0.4,
+                          color: palette.textMuted,
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        Preview
+                      </Text>
+                    </View>
+                  )}
+                </View>
               </TouchableOpacity>
             );
           })}
