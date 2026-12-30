@@ -37,6 +37,7 @@ import {
 import { askGnoril } from '../../src/services/aiAgent';
 import { useAppStore } from '../../src/stores/appStore';
 import { MarkdownLite } from '../../src/components/MarkdownLite';
+import { PixelGnoril } from '../../src/components/PixelGnoril';
 import type { ChatCitation, ChatMessage, ChatSession } from '../../src/types';
 
 const GNORIL_LOGO_DARK = require('../../assets/images/gnoril.png');
@@ -280,11 +281,7 @@ export default function ChatScreen() {
       >
         {messages.length === 0 ? (
           <View style={styles.emptyWrap}>
-            <Image
-              source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
-              style={[styles.emptyLogo, { tintColor: palette.text }]}
-              resizeMode="contain"
-            />
+            <PixelGnoril size={72} color={palette.text} eyeColor={palette.bg} />
             <Text style={[styles.emptyTitle, { color: palette.text }]}>
               {mode === 'research' ? 'Research your library' : 'Ask your library'}
             </Text>

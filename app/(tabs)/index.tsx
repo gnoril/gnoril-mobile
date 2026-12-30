@@ -35,6 +35,7 @@ import {
 import { pickAndImportBook } from '../../src/services/bookImporter';
 import { getLanSyncPairing, syncWithDesktop } from '../../src/services/lanSyncClient';
 import { useAppStore } from '../../src/stores/appStore';
+import { PixelGnoril } from '../../src/components/PixelGnoril';
 import type { Book } from '../../src/types';
 
 const GNORIL_LOGO_DARK = require('../../assets/images/gnoril.png');
@@ -147,11 +148,7 @@ export default function LibraryScreen() {
         {/* Top Header (scrolls with content) */}
         <View style={[styles.header, { paddingHorizontal: 0, paddingTop: 2, paddingBottom: 6 }]}>
           <View style={styles.brandRow}>
-            <Image
-              source={theme === 'dark' ? GNORIL_LOGO_LIGHT : GNORIL_LOGO_DARK}
-              style={[styles.brandLogo, { tintColor: palette.text }]}
-              resizeMode="contain"
-            />
+            <PixelGnoril size={36} color={palette.text} eyeColor={palette.bg} />
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
